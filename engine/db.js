@@ -64,7 +64,7 @@ function supabaseDb(base, key) {
     insertSnapshot: row => upsert('snapshots', [row], 't'),   // zelfde tijdstip (uurcheck + zitting) = laatste wint
     insertHeadlines: rows => rows.length ? upsert('headlines', rows, 'url') : [],
     bekendeUrls: async urls => { if (!urls.length) return new Set(); const lijst = urls.map(u => `"${u.replace(/"/g, '')}"`).join(','); return new Set((await req('GET', `headlines?select=url&url=in.(${encodeURIComponent(lijst)})`)).map(r => r.url)); },
-    laatsteRondes: () => req('GET', 'rounds?select=id,started_at,spoed,status&order=id.desc&limit=30'),
+    laatsteRondes: () => req('GET', 'rounds?select=id,started_at,spoed,status,aanleiding&order=id.desc&limit=30'),
     insertVoorzitting: row => insert('voorzittingen', [row]),
     pushAbonnementen: () => req('GET', 'push_abonnementen?select=endpoint,p256dh,auth'),
     verwijderAbonnement: endpoint => req('DELETE', `push_abonnementen?endpoint=eq.${encodeURIComponent(endpoint)}`, undefined, 'return=minimal'),

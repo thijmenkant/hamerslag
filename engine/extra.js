@@ -6,6 +6,7 @@
 // Alles faalt rustig: lukt een bron niet, dan gaat de ronde gewoon door zonder.
 
 import { AANDELEN, vindAsset, env } from './config.js';
+import { getJsonHerhaal } from './haal.js';
 
 const TIMEOUT = 15000;
 const dag = (d, plus = 0) => new Date(d.getTime() + plus * 864e5).toISOString().slice(0, 10);
@@ -27,7 +28,7 @@ export async function fetchBedrijfsnieuws(symbolen, { nu = new Date(), maxPerAan
   for (const s of lijst) {
     const fh = AANDELEN.find(a => a.sym === s)?.fh || s;
     try {
-      const items = await json(`https://finnhub.io/api/v1/company-news?symbol=${encodeURIComponent(fh)}&from=${dag(nu, -2)}&to=${dag(nu)}&token=${key}`);
+      const items = await getJsonHerhaal(`https://finnhub.io/api/v1/company-news?symbol=${encodeURIComponent(fh)}&from=${dag(nu, -2)}&to=${dag(nu)}&token=${key}`);
       (Array.isArray(items) ? items : []).sort((a, b) => b.datetime - a.datetime).slice(0, maxPerAandeel)
         .forEach(n => uit.push({ headline: n.headline, summary: n.summary, url: n.url, source: n.source || 'Finnhub', datetime: n.datetime, cat: 'aandeel', vast: [s] }));
     } catch (e) { mis++; fout = e; /* één aandeel mislukt: de rest gaat door */ }
@@ -41,7 +42,7 @@ export async function fetchBedrijfsnieuws(symbolen, { nu = new Date(), maxPerAan
 const UUR = { bmo: 'voor de opening', amc: 'na het slot', dmh: 'tijdens de handel' };
 export async function fetchCijferkalender({ nu = new Date(), dagen = 7 } = {}) {
   const key = env('FINNHUB_KEY'); if (!key) return [];
-  const j = await json(`https://finnhub.io/api/v1/calendar/earnings?from=${dag(nu)}&to=${dag(nu, dagen)}&token=${key}`);
+  const j = await getJsonHerhaal(`https://finnhub.io/api/v1/calendar/earnings?from=${dag(nu)}&to=${dag(nu, dagen)}&token=${key}`);
   const fhNaarSym = new Map(AANDELEN.map(a => [a.fh || a.sym, a.sym]));
   return (j?.earningsCalendar || [])
     .filter(e => fhNaarSym.has(e.symbol) && e.date)

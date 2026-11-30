@@ -1,4 +1,4 @@
-// Weeksimulatie: 7 dagen elk uur de uurcheck, met een nagebootste markt en een nagebootste AI.
+// Weeksimulatie: 7 dagen elk uur de uurcheck (elke 3 uur een vaste zitting), met een nagebootste markt en een nagebootste AI.
 // Doel: vinden wat er na dagen draaien misgaat, en een schatting van de AI-kosten per week.
 //   node test/week-simulatie.js [dagen]
 
@@ -81,15 +81,16 @@ let t = new Date('2026-11-30T00:07:00Z');                       // maandag, vlak
 const bronnen = async () => ({ usdEur: { koers: 0.93 }, koersen: koersen(t), nieuws: nieuwsNu(t), fng: { waarde: 40, label: 'Fear', gisteren: 38, tijd: t.toISOString() }, fouten: [] });
 const meldingen = [];
 const push = async m => { meldingen.push(m.titel); return true; };
-const start = o => ronde({ ...o, bronnen, llm, beurtPauze: 0, push, dividendData: async () => ({}) });
-const telling = { RUSTIG: 0, GEEN_ZITTING: 0, ZITTING: 0, fouten: 0 };
+const extraBronnen = async ({ radar }) => ({ dag: {}, wed: [{ id: 'w1', slug: 'test', vraag: 'Verlaagt de Fed de rente in december?', kans: 30, einde: '2026-12-09' }] });
+const start = o => ronde({ ...o, bronnen, llm, beurtPauze: 0, push, dividendData: async () => ({}), extraBronnen });
+const telling = { RUSTIG: 0, BEWAARD: 0, ZITTING: 0, OVERGESLAGEN: 0, fouten: 0 };
 const maandVan = x => x.toISOString().slice(0, 7);
 let usdBeginMaand = 0;
 for (let uur = 0; uur < DAGEN * 24; uur++) {
   stap(t);
   if (uur && maandVan(t) !== maandVan(new Date(+t - 3600000))) usdBeginMaand = llm.verbruik.usd;
   try {
-    const r = await zittingscheck({ db, koersen: async () => koersen(t), nieuws: async () => nieuwsNu(t), start, llm, nu: t, forceer: false });
+    const r = await zittingscheck({ db, koersen: async () => koersen(t), nieuws: async () => nieuwsNu(t), cijfers: async () => [], start, nu: t, forceer: false });
     const v = dataVan().voorzittingen.at(-1); if (v && v.t === t.toISOString()) telling[v.besluit]++;
     if (r.uitslag && !r.uitslag.uitkomst && !r.uitslag.nep) throw new Error('zitting zonder uitkomst');
   } catch (e) { telling.fouten++; console.error(`❌ ${t.toISOString()}: ${e.stack}`); if (telling.fouten > 3) process.exit(1); }
@@ -101,7 +102,7 @@ const d = dataVan(), prijzen = Object.fromEntries([...markt].map(([s, m]) => [s,
 const rondes = d.rounds, uitkomsten = rondes.reduce((a, r) => (a[r.outcome || r.status] = (a[r.outcome || r.status] || 0) + 1, a), {});
 const eurWeek = llm.verbruik.usd * 0.93 * 7 / DAGEN;
 console.log(`\nWeeksimulatie (${DAGEN} dagen)`);
-console.log(`Uurchecks: ${DAGEN * 24} · rustig ${telling.RUSTIG} · voorzitting zonder zitting ${telling.GEEN_ZITTING} · zitting ${telling.ZITTING}`);
+console.log(`Uurchecks: ${DAGEN * 24} · rustig ${telling.RUSTIG} · opgespaard ${telling.BEWAARD} · vaste zitting ${telling.ZITTING} · overgeslagen ${telling.OVERGESLAGEN}`);
 console.log(`Zittingen: ${rondes.length} → ${JSON.stringify(uitkomsten)} · trades ${d.trades.length}`);
 console.log(`Portefeuille €${waarde(d.state, prijzen).toFixed(2)} (cash €${d.state.cash.toFixed(2)}, pot €${(d.state.pot || 0).toFixed(2)}), kopen & vasthouden €${benchWaarde(d.state, prijzen).toFixed(2)}`);
 console.log(`AI-aanroepen: ${llm.verbruik.calls} · geschatte kosten ≈ €${eurWeek.toFixed(2)} per week (≈ €${(eurWeek * 4.35).toFixed(2)} per maand)`);

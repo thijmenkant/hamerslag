@@ -4,7 +4,7 @@
 
 *Het AI-parlement.*
 
-10 AI-traders debatteren elk uur over crypto en aandelen, op basis van echte koersen en echt nieuws. Ze stemmen, en bij 6 van de 10 stemmen voor voert het parlement een trade uit met **nepgeld**. Jij kijkt mee in een 3D-zaal.
+10 AI-traders debatteren elke 3 uur over crypto en aandelen, op basis van echte koersen en echt nieuws. Ze stemmen, en bij 6 van de 10 stemmen voor voert het parlement een trade uit met **nepgeld**. Jij kijkt mee in een 3D-zaal.
 
 > Papieren handel: er gaat geen echt geld om. Geen financieel advies.
 
@@ -13,10 +13,9 @@
 ```
 GitHub Actions
  ├─ elk uur: engine/zittingscheck.js
- │    1. Uurcheck (gratis): beweegt er iets, nieuw nieuws, vangnet dichtbij, beurs open?
- │    2. Voorzitting (Sonnet): Eva, Daan en Noor geven de kansen een score van 1-10
- │    3. Alleen bij score ≥ 6: zitting (engine/run.js)
- │         bronnen → voorstellen → debat met Eva → bronnencheck → geheime stemming (3 modellen)
+ │    1. Uurcheck (gratis): koersen + alle bronnen controleren; wat opvalt wordt opgespaard
+ │    2. Elke 3 uur (00, 03, 06, 09, 12, 15, 18, 21 uur NL): vaste, uitgebreide zitting (engine/run.js)
+ │         bronnen + dagkoersen + wedmarkten → voorstellen → debat met Eva (4 delen) → bronnencheck → geheime stemming (3 modellen)
  │         → bedrag = mediaan van de voorstemmers → nep-trade → opslaan → pushmelding
  └─ elke 5 min: engine/nieuwscheck.js → groot nieuws met 2 bronnen = spoedzitting
 web/ (de app) ← leest Supabase live mee
@@ -29,7 +28,7 @@ web/ (de app) ← leest Supabase live mee
 | `engine/` | De motor. Geen extra pakketten nodig, alleen Node 20+. |
 | `web/` | De app: Home, 3D-zaal, Portefeuille, Traders. Zonder Supabase draait hij in demo-modus. |
 | `supabase/schema.sql` | De database. Eén keer plakken en uitvoeren. |
-| `.github/workflows/parlement.yml` | Elk uur de uurcheck: gebeurt er iets, dan een voorzitting, en alleen bij een echte kans een zitting. |
+| `.github/workflows/parlement.yml` | Elk uur de gratis uurcheck, elke 3 uur een vaste zitting. |
 | `.github/workflows/nieuwscheck.yml` | Nieuwsreflex: elke 5 minuten nieuws checken, bij groot nieuws een spoedzitting. |
 | `.github/workflows/controle.yml` | Knop om alle sleutels en verbindingen te controleren (stap 6). |
 
@@ -116,11 +115,11 @@ GitHub → **Actions** → **Hamerslag controle** → **Run workflow**. Na ± 30
 
 ### ☐ 8 · De eerste zitting
 
-GitHub → **Actions** → **Hamerslag uurcheck** → **Run workflow**. Dat start altijd direct een zitting. Na een paar minuten zie je het debat in de app. Daarna gaat alles vanzelf: elk uur de uurcheck en elke 5 minuten de nieuwsreflex.
+GitHub → **Actions** → **Hamerslag uurcheck** → **Run workflow**. Dat start altijd direct een zitting. Na een paar minuten zie je het debat in de app. Daarna gaat alles vanzelf: elk uur de uurcheck, elke 3 uur een zitting en elke 5 minuten de nieuwsreflex.
 
 ### De eerste week
 
-- Op Home zie je de AI-kosten van deze maand. Vanaf €35 gaat de spaarstand aan (Opus stemt met Sonnet, Eva en de voorzitting met Haiku), bij €50 pauzeert het parlement tot de 1e van de volgende maand. Kijk af en toe in Anthropic → **Usage**: de meter in de app is een schatting.
+- Op Home zie je de AI-kosten van deze maand. Vanaf €35 gaat de spaarstand aan (Opus stemt met Sonnet, Eva met Haiku), bij €50 pauzeert het parlement tot de 1e van de volgende maand. Kijk af en toe in Anthropic → **Usage**: de meter in de app is een schatting.
 - Staat het parlement stil (laatste uurcheck meer dan 2,5 uur geleden) of mislukt een zitting, dan zie je bovenaan Home een rode balk én krijg je een pushmelding.
 - In GitHub → **Actions** zie je elke uurcheck. Rood betekent een fout; klik erop voor de reden.
 - Geschatte kosten volgens de simulatie: **± €5–10 per maand**, afhankelijk van hoe druk de markt is.
@@ -135,13 +134,13 @@ Eva reageert daardoor echt op wat de traders zeggen: ze vraagt om een bron, kapt
 
 ## Wanneer is er een zitting?
 
-Niet elk uur standaard een zitting, maar alleen als er een reden is:
+Elke 3 uur, op een vast tijdstip (Nederlandse tijd 00, 03, 06, 09, 12, 15, 18 en 21 uur). Sinds december 2026, om kosten te besparen: er is geen betaalde voorzitting meer elk uur.
 
-1. **Uurcheck (elk uur, gratis, geen AI):** gebeurt er iets? Een koers beweegt flink (bijv. goud −1,2% of zilver +2% in een uur; wat we bezitten valt eerder op), een positie zit dicht bij de stop-loss of het winstdoel, de Amerikaanse beurs gaat open, er is nieuw nieuws over iets wat we volgen, of het is al 12 uur stil. Niets aan de hand? Dan stopt het hier.
-2. **Voorzitting (één AI-aanroep op Sonnet 5.5):** Voorzitter Eva bekijkt met de agendacommissie (Daan: risico, Noor: cijfers) de kansen en geeft elke kans een score van 1 tot 10. Hier begint elke geldbeslissing, daarom een slimmer model. In de spaarstand gaat de voorzitting terug naar Haiku.
-3. **Zitting:** alleen bij een kans met score 6 of hoger, met die kansen als agenda. Zit een positie dicht bij het vangnet, dan komt er altijd een zitting.
+1. **Uurcheck (elk uur, gratis, geen AI):** verse koersen voor de app, en een controle van álle bronnen (de lampjes in de tab Bronnen). Valt er iets op (een koers beweegt flink, een positie zit dicht bij de stop-loss of het winstdoel, de beurs gaat open, nieuw nieuws, kwartaalcijfers van iets in bezit), dan wordt dat **opgespaard** voor de volgende zitting.
+2. **Vaste zitting (elke 3 uur):** met alles wat er sinds de vorige zitting opviel als aanleiding. Uitgebreider dan vroeger: 30 assets op de radar (was 20), 20 nieuwsberichten (was 12), echte dagkoersen voor de langere termijn (dag-RSI, 50/200-dagengemiddelde, basiskans), wedmarkten van Polymarket als bron, en een debat in 4 delen (was 3).
+3. **Daarnaast direct:** groot nieuws met 2 bronnen (spoedzitting via de nieuwsreflex) en jouw vraag uit de app. Een zitting op jouw vraag vervangt de vaste zitting niet. Stop-loss en winstdoel bewaakt de motor elke 5 minuten, ook zonder zitting.
 
-Op Home zie je onder **Voorzittingen** elk uur wat er gebeurde en waarom er wel of geen zitting kwam. Met **Actions → Hamerslag uurcheck → Run workflow** start je altijd direct een zitting.
+Op Home zie je onder **Uur voor uur** elke check en elke zitting. Met **Actions → Hamerslag uurcheck → Run workflow** start je altijd direct een zitting.
 
 Na elke stemming zie je onder **Argumenten na de stemming** per trader zijn stem, zijn belangrijkste argument en wat hij in het debat zei, verdeeld in voor en tegen.
 
@@ -225,9 +224,9 @@ Alles staat in `engine/config.js`: startkapitaal, kosten, 25%-regel, 6 stemmen, 
 | Sonnet 5.5 | Mark, Daan, Lisa, Femke |
 | Haiku 5.5 | Sven, Yara, Ruben, Sanne |
 
-Zo kun je na een maand meten welk brein het beste stemt. Een nieuwe trader na de maandwissel neemt het model over van wie vertrekt. Geschatte kosten: €15–20 per maand.
+Zo kun je na een maand meten welk brein het beste stemt. Een nieuwe trader na de maandwissel neemt het model over van wie vertrekt. Geschatte kosten: €15–20 per maand (de weeksimulatie: elke 3 uur een zitting is ± 18% goedkoper dan de oude opzet met een voorzitting elk uur).
 
-**Minder vaak debatteren (goedkoper):** pas in `.github/workflows/parlement.yml` de regel `cron` aan, bijvoorbeeld `'0 */2 * * *'` voor elke twee uur.
+**Vaker of minder vaak debatteren:** pas in `engine/config.js` bij `ZITTING` de waarde `elkeUur` aan (nu 3). De uurcheck blijft elk uur draaien; die is gratis.
 
 ## Testen zonder internet
 

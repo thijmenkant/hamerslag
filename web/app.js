@@ -80,6 +80,23 @@ function volgendeRonde() {
   const d = new Date();
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1, 0, 0);
 }
+// Vaste zitting elke 3 uur, Nederlandse tijd: 00, 03, 06, 09, 12, 15, 18 en 21 uur
+const ZITTING_ELKE = 3;
+function volgendeZitting() {
+  const d = new Date(), uurNL = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(d));
+  const t = new Date(d); t.setMinutes(0, 0, 0);
+  return new Date(t.getTime() + (ZITTING_ELKE - uurNL % ZITTING_ELKE) * 3600e3);
+}
+const uurNL = d => d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
+// Wat een uurcheck besloot, in gewone taal. Oude records (vóór december 2026) komen nog van de voorzitting.
+const CHECK = {
+  ZITTING: { tag: 'VOOR', kort: 'ZITTING', tekst: 'zitting gehouden' },
+  BEWAARD: { tag: 'GEEL', kort: 'OPGESPAARD', tekst: 'opgespaard voor de zitting' },
+  GEEN_ZITTING: { tag: 'GEEL', kort: 'GEEN ZITTING', tekst: 'geen zitting' },
+  RUSTIG: { tag: 'NIKS', kort: 'RUSTIG', tekst: 'niets bijzonders' },
+  OVERGESLAGEN: { tag: 'NIKS', kort: 'OVERGESLAGEN', tekst: 'overgeslagen' },
+};
+const checkVan = v => CHECK[v?.besluit] || CHECK.RUSTIG;
 function tikStatus() {
   if (!D) return;
   const s = speler.s;
@@ -184,9 +201,9 @@ function statusBalk(s = speler.s) {
   if (L?.fase === 'check') return `<div class="nb check" data-statusopen><span class="ic">⟳</span><span class="tx"><b>${pls}Uurcheck bezig</b><span>Koersen en nieuws ophalen: is er iets gebeurd?</span></span>${pijl}</div>`;
   const vraag = (D.vragen || []).find(v => v.status === 'wacht' || v.status === 'gestart');
   if (vraag) return `<div class="nb vraag"><span class="ic">?</span><span class="tx"><b>Jouw vraag staat klaar</b><span>"${esc(vraag.vraag)}" · ${esc(vraag.reden || 'start binnen 5 minuten')}</span></span><span class="rt">${/15:30/.test(vraag.reden || '') ? '15:30' : '≤ 5 min'}</span></div>`;
-  const vz = (D.voorzittingen || [])[0], volgende = volgendeRonde(), min = Math.max(0, Math.round((volgende - Date.now()) / 60000));
-  const vorige = vz ? `laatste: ${tijd(vz.t)}, ${vz.besluit === 'ZITTING' ? 'zitting gehouden' : vz.besluit === 'RUSTIG' ? 'niets bijzonders' : `geen zitting${vz.kansen?.[0] ? ` (${vz.kansen[0].asset} ${vz.kansen[0].score}/10)` : ''}`}` : 'nog geen check gehad';
-  return `<div class="nb rust"><span class="ic">◷</span><span class="tx"><b>Alles rustig</b><span>Volgende check om ${String(volgende.getHours()).padStart(2, '0')}:00 · ${esc(vorige)}</span></span><span class="rt">over ${min} min</span></div>`;
+  const vz = (D.voorzittingen || [])[0], volgende = volgendeZitting(), min = Math.max(0, Math.round((volgende - Date.now()) / 60000));
+  const vorige = vz ? `laatste check ${tijd(vz.t)}: ${checkVan(vz).tekst}` : 'nog geen check gehad';
+  return `<div class="nb rust"><span class="ic">◷</span><span class="tx"><b>Alles rustig</b><span>Volgende zitting om ${uurNL(volgende)} · ${esc(vorige)}</span></span><span class="rt">over ${min >= 60 ? `${Math.floor(min / 60)} u ${min % 60} min` : `${min} min`}</span></div>`;
 }
 function statusPaneel(s = speler.s) {
   const vg = voortgang(s), L = liveVers();
@@ -314,9 +331,9 @@ function tegelsKaart(r, vz) {
   const zitV = (D.rondes || []).filter(x => vandaag(x.started_at) && x.status !== 'fout').length, chkV = (D.voorzittingen || []).filter(x => vandaag(x.t)).length;
   return `<div class="tegels">
     <a class="tegel" href="#zaal"><span class="eyebrow">${bezig ? 'Nu in de zaal' : 'Laatste zitting'}</span><b>${p ? `${esc(p.asset)} ${actieW(p.actie, 1).toLowerCase()}` : bezig ? 'Debat loopt' : r ? 'Geen voorstel' : 'Nog geen'}</b>${bezig ? '<span class="tag ZIT">LIVE</span>' : r && p && r.votes_for != null ? `<span class="tag ${ok ? 'VOOR' : 'AF'}">${ok ? 'JA' : 'NEE'} · ${voor}–${n - voor}</span>` : r ? `<span class="tag NIKS">${r.status === 'fout' ? 'MISLUKT' : 'GEEN TRADE'}</span>` : ''}</a>
-    <div class="tegel"><span class="eyebrow">Voorzitting ${vz ? tijd(vz.t) : ''}</span><b>${k ? `${esc(k.asset)} · kans ${k.score}/10` : vz ? 'Rustig uur' : 'Nog geen'}</b>${vz ? `<span class="tag ${vz.besluit === 'ZITTING' ? 'VOOR' : vz.besluit === 'RUSTIG' ? 'NIKS' : 'GEEL'}">${vz.besluit === 'ZITTING' ? 'ZITTING' : vz.besluit === 'RUSTIG' ? 'RUSTIG' : 'GEEN ZITTING'}</span>` : ''}</div>
-    <div class="tegel"><span class="eyebrow">Volgende check</span><b id="tegelCheck">${String(volgendeRonde().getHours()).padStart(2, '0')}:00</b><span class="mut" style="font-size:11.5px">elk heel uur</span></div>
-    <div class="tegel"><span class="eyebrow">Vandaag</span><b>${zitV} zitting${zitV === 1 ? '' : 'en'}</b><span class="mut" style="font-size:11.5px">${chkV} voorzitting${chkV === 1 ? '' : 'en'}</span></div>
+    <div class="tegel"><span class="eyebrow">Uurcheck ${vz ? tijd(vz.t) : ''}</span><b>${k ? `${esc(k.asset)} · kans ${k.score}/10` : vz?.aanleiding?.[0]?.sym ? `${esc(vz.aanleiding[0].sym)} viel op` : vz ? 'Rustig uur' : 'Nog geen'}</b>${vz ? `<span class="tag ${checkVan(vz).tag}">${checkVan(vz).kort}</span>` : ''}</div>
+    <div class="tegel"><span class="eyebrow">Volgende zitting</span><b id="tegelCheck">${uurNL(volgendeZitting())}</b><span class="mut" style="font-size:11.5px">elke 3 uur</span></div>
+    <div class="tegel"><span class="eyebrow">Vandaag</span><b>${zitV} zitting${zitV === 1 ? '' : 'en'}</b><span class="mut" style="font-size:11.5px">${chkV} uurcheck${chkV === 1 ? '' : 's'}</span></div>
   </div>`;
 }
 const uitlegVan = (r, msgs = []) => r?.proposal?.uitleg_kort || (msgs.find(m => m.phase === 'uitleg')?.action) || null;
@@ -350,12 +367,12 @@ function zittingInhoud(r, msgs, { kort = false } = {}) {
 function voorzittingenKaart() {
   if (logboekOpen) return `${logboekKaart()}<button type="button" class="btn licht" data-logboek="dicht" style="margin-top:-4px">Logboek inklappen</button>`;
   const lijst = (D.voorzittingen || []).slice(0, 4);
-  return `<div class="card"><div class="card-h"><h2>Voorzittingen</h2><span class="mut" style="font-size:12px">elk uur</span></div>
+  return `<div class="card"><div class="card-h"><h2>Uurchecks</h2><span class="mut" style="font-size:12px">elk uur · zitting elke 3 uur</span></div>
     <div class="card-b vakken" style="padding-top:6px">${lijst.map(v => {
-      const kk = (v.kansen || [])[0], zit = v.besluit === 'ZITTING', rust = v.besluit === 'RUSTIG';
-      const ond = v.aanleiding?.[0]?.tekst?.replace(/^nieuws: /, '') || 'Niets bewogen, geen nieuw nieuws';
-      return `<div class="vak vz-vak"><div class="vz-boven"><span class="mono mut">${wanneer(v.t)}</span><span class="tag ${zit ? 'VOOR' : rust ? 'NIKS' : 'GEEL'}">${zit ? 'ZITTING' : rust ? 'RUSTIG' : 'GEEN ZITTING'}</span>${kk ? `<span class="score-mini ${kk.score >= 6 ? 'hoog' : ''}">${esc(kk.asset)} ${kk.score}/10</span>` : ''}</div><div class="vz-ond">${esc(ond)}</div>${v.reden && !rust ? `<div class="vz-reden">${esc(v.reden)}</div>` : ''}</div>`;
-    }).join('') || '<p class="mut" style="font-size:13px">Na de eerste uurcheck zie je hier wat de voorzitter elk uur besloot.</p>'}
+      const kk = (v.kansen || [])[0], rust = v.besluit === 'RUSTIG', c = checkVan(v);
+      const ond = v.aanleiding?.[0]?.tekst?.replace(/^nieuws: /, '') || (v.besluit === 'ZITTING' ? 'Vaste zitting' : 'Niets bewogen, geen nieuw nieuws');
+      return `<div class="vak vz-vak"><div class="vz-boven"><span class="mono mut">${wanneer(v.t)}</span><span class="tag ${c.tag}">${c.kort}</span>${kk ? `<span class="score-mini ${kk.score >= 6 ? 'hoog' : ''}">${esc(kk.asset)} ${kk.score}/10</span>` : ''}</div><div class="vz-ond">${esc(ond)}</div>${v.reden && !rust ? `<div class="vz-reden">${esc(v.reden)}</div>` : ''}</div>`;
+    }).join('') || '<p class="mut" style="font-size:13px">Na de eerste uurcheck zie je hier wat er elk uur gebeurde.</p>'}
     <button type="button" class="btn licht" data-logboek="open">Hele logboek: alle zittingen en checks →</button></div></div>`;
 }
 
@@ -365,11 +382,12 @@ const twee = n => String(n).padStart(2, '0');
 // Kleuren: groen = gekocht/verkocht, rood = afgewezen, oranje = zitting gestart, geel = voorzitting zonder zitting, grijs = rustig/niets
 const tlKleurZit = r => r.status === 'bezig' ? 'live' : r.outcome === 'UITGEVOERD' ? 'groen' : r.outcome === 'AFGEWEZEN' ? 'rood' : 'grijs';
 const tlUitkomst = r => r.status === 'bezig' ? 'nu live' : r.status === 'fout' ? 'mislukt' : r.outcome === 'UITGEVOERD' ? 'aangenomen' : r.outcome === 'AFGEWEZEN' ? 'afgewezen' : 'geen voorstel';
-const tlKleurVz = v => ({ ZITTING: 'oranje', GEEN_ZITTING: 'geel', RUSTIG: 'licht', OVERGESLAGEN: 'grijs' }[v.besluit] || 'licht');
+const tlKleurVz = v => ({ ZITTING: 'oranje', GEEN_ZITTING: 'geel', BEWAARD: 'geel', RUSTIG: 'licht', OVERGESLAGEN: 'grijs' }[v.besluit] || 'licht');
 const KLEURRANG = ['live', 'groen', 'rood', 'oranje', 'geel', 'grijs', 'licht'];
 function tlVoorzitting(v) {
   const k = (v.kansen || [])[0], open = tlOpen.has('v' + (v.id ?? v.t));
-  const B = { ZITTING: ['VOOR', 'Voorzitting · zitting'], GEEN_ZITTING: ['GEEL', 'Voorzitting · geen zitting'], RUSTIG: ['NIKS', 'Uurcheck · rustig'], OVERGESLAGEN: ['NIKS', 'Uurcheck'] }[v.besluit] || ['NIKS', v.besluit];
+  const oud = (v.kansen || []).length > 0;   // records van vóór december 2026 komen van de voorzitting
+  const B = { ZITTING: ['VOOR', oud ? 'Voorzitting · zitting' : 'Uurcheck · vaste zitting'], GEEN_ZITTING: ['GEEL', 'Voorzitting · geen zitting'], BEWAARD: ['GEEL', 'Uurcheck · opgespaard'], RUSTIG: ['NIKS', 'Uurcheck · rustig'], OVERGESLAGEN: ['NIKS', 'Uurcheck'] }[v.besluit] || ['NIKS', v.besluit];
   const ond = v.besluit === 'RUSTIG' ? 'Niets bewogen, geen nieuw nieuws' : v.besluit === 'OVERGESLAGEN' ? (v.reden || '') : (v.aanleiding?.[0]?.tekst || '').replace(/^nieuws: /, '');
   const meer = v.besluit !== 'RUSTIG' && v.besluit !== 'OVERGESLAGEN';
   return `<${meer ? 'button type="button"' : 'div'} class="tl-it tl-vz k-${tlKleurVz(v)}" ${meer ? `data-tlopen="v${v.id ?? v.t}"` : ''}>
@@ -377,7 +395,7 @@ function tlVoorzitting(v) {
     ${ond || k ? `<div class="tl-onder">${ond ? `<div class="tl-ond">${esc(ond)}</div>` : '<span></span>'}${k ? `<span class="score-mini">${esc(k.asset)} ${k.score}/10</span>` : ''}</div>` : ''}
     ${open ? `${(v.aanleiding || []).slice(1, 4).map(a => `<div class="tl-ond">${esc(a.tekst.replace(/^nieuws: /, ''))}</div>`).join('')}
       ${(v.kansen || []).length ? `<div class="tl-kansen">${v.kansen.map(x => `<span class="score-mini ${x.score >= 6 ? 'hoog' : ''}">${esc(x.asset)} ${esc(x.richting?.toLowerCase() || '')} ${x.score}/10</span>`).join('')}<span class="mut">nodig: 6</span></div>` : ''}
-      ${v.reden ? `<div class="tl-reden"><b>Eva:</b> ${esc(v.reden)}</div>` : ''}` : ''}
+      ${v.reden ? `<div class="tl-reden">${oud ? '<b>Eva:</b> ' : ''}${esc(v.reden)}</div>` : ''}` : ''}
   </${meer ? 'button' : 'div'}>`;
 }
 function tlZitting(r, nieuwste) {
@@ -408,7 +426,7 @@ function tijdlijnKaart() {
     const lijst = (perUur.get(u) || []).sort((a, b) => new Date(b.t) - new Date(a.t));
     const nu = tlDag === 0 && u === new Date().getHours();
     const kleur = lijst.map(it => it.r ? tlKleurZit(it.r) : tlKleurVz(it.v)).sort((a, b) => KLEURRANG.indexOf(a) - KLEURRANG.indexOf(b))[0] || 'leeg';
-    const blok = `<div class="tl-uur ${lijst.length ? '' : 'leeg'} u-${kleur}"><div class="tl-label"><b>${twee(u)}:00</b>${nu ? '<span>nu</span>' : ''}</div><div class="tl-items">${lijst.map(it => it.r ? tlZitting(it.r, it.r === nieuwsteZit) : it.html()).join('') || `<div class="tl-geen">${nu ? 'Check volgt om ' + twee(volgendeRonde().getHours()) + ':00' : 'Geen check gedraaid'}</div>`}</div></div>`;
+    const blok = `<div class="tl-uur ${lijst.length ? '' : 'leeg'} u-${kleur}"><div class="tl-label"><b>${twee(u)}:00</b>${nu ? '<span>nu</span>' : ''}</div><div class="tl-items">${lijst.map(it => it.r ? tlZitting(it.r, it.r === nieuwsteZit) : it.html()).join('') || `<div class="tl-geen">${nu ? 'Check volgt om ' + twee(volgendeRonde().getHours()) + ':00' + (volgendeZitting() - volgendeRonde() < 60000 ? ', met zitting' : '') : 'Geen check gedraaid'}</div>`}</div></div>`;
     if (u >= grens) html += blok;
     else { ouder += blok; nOuder.uren++; nOuder.zit += lijst.filter(it => it.r).length; nOuder.chk += lijst.filter(it => !it.r).length; }
   }
@@ -416,7 +434,7 @@ function tijdlijnKaart() {
   const z = rondes.filter(r => r.status === 'klaar').length, c = vzs.filter(v => v.besluit !== 'OVERGESLAGEN').length;
   return `<div class="card tijdlijn"><div class="card-h"><h2>Uur voor uur</h2><div class="lg-filter">
       <button type="button" data-tldag="1" class="${tlDag === 1 ? 'on' : ''}">Gisteren</button><button type="button" data-tldag="0" class="${tlDag === 0 ? 'on' : ''}">Vandaag</button></div></div>
-    <div class="tl-legenda"><span class="lg groen">Gekocht/verkocht</span><span class="lg rood">Afgewezen</span><span class="lg oranje">Zitting gestart</span><span class="lg geel">Geen zitting</span><span class="lg licht">Rustig</span></div>
+    <div class="tl-legenda"><span class="lg groen">Gekocht/verkocht</span><span class="lg rood">Afgewezen</span><span class="lg oranje">Zitting gestart</span><span class="lg geel">Opgespaard</span><span class="lg licht">Rustig</span></div>
     <div class="tl-som mut">${c} uurcheck${c === 1 ? '' : 's'} · ${z} zitting${z === 1 ? '' : 'en'} ${tlDag === 0 ? 'vandaag' : 'gisteren'}</div>
     <div class="tl-lijst">${html || '<p class="mut" style="padding:8px 0">Nog niets gebeurd op deze dag.</p>'}</div></div>`;
 }
@@ -437,6 +455,7 @@ function renderHome() {
   <div class="hg-tegels alleen-pc">${tegelsKaart(r, vz)}</div>
   <div class="hg-tl" id="tijdlijn">${tijdlijnKaart()}</div>
   <div class="hg-vraag" id="vraagVak">${vraagKaart()}</div>
+  ${D.state?.wedden ? `<div class="hg-wed">${wedKaart({ kort: true })}</div>` : ''}
   </div>
   <div class="card"><div class="card-h"><h2>De zaal <span class="pill" id="livePill" style="padding:3px 8px;font-size:10px"><span class="dot red"></span>LIVE</span></h2><span class="mut" id="miniFase" style="font-size:12px"></span></div>
     <div id="aanleidingBalk"></div>
@@ -577,11 +596,11 @@ function logZitting(r, open) {
 }
 function logCheck(v) {
   if (v.besluit === 'RUSTIG') return `<div class="lg-item lg-rust"><span class="mono mut">${wanneer(v.t)}</span><span class="tag NIKS">RUSTIG</span><span class="mut">Niets bewogen, geen nieuw nieuws</span></div>`;
-  const zit = v.besluit === 'ZITTING';
-  return `<div class="lg-item lg-check"><div class="lg-kop"><span class="mono mut">${wanneer(v.t)}</span><span class="tag ${zit ? 'VOOR' : 'GEEL'}">VOORZITTING · ${zit ? 'ZITTING' : 'GEEN ZITTING'}</span></div>
+  const oud = (v.kansen || []).length > 0, c = checkVan(v);
+  return `<div class="lg-item lg-check"><div class="lg-kop"><span class="mono mut">${wanneer(v.t)}</span><span class="tag ${c.tag}">${oud ? 'VOORZITTING' : 'UURCHECK'} · ${c.kort}</span></div>
     ${v.aanleiding?.length ? `<div class="lg-l">Onderwerp</div><div class="lg-onderwerp">${v.aanleiding.slice(0, 3).map(a => esc(a.tekst)).join('<br>')}</div>` : ''}
     ${(v.kansen || []).map(k => `<div class="lg-kans"><b>${esc(k.asset)}</b><span class="tag ${['VERKOOP', 'SHORT'].includes(k.richting) ? k.richting : 'KOOP'}">${esc(k.richting)}</span><span class="mut">kans ${k.score}/10 · nodig 6</span><span class="lg-meter"><i style="width:${Math.min(10, k.score) * 10}%" class="${k.score >= 6 ? 'hoog' : ''}"></i></span></div>`).join('')}
-    ${v.reden ? `<div class="lg-reden">Voorzitter Eva: ${esc(v.reden)}</div>` : ''}</div>`;
+    ${v.reden ? `<div class="lg-reden">${oud ? 'Voorzitter Eva: ' : ''}${esc(v.reden)}</div>` : ''}</div>`;
 }
 function logboekKaart() {
   const rondes = (D.rondes || []).filter(r => r.status !== 'bezig' || Date.now() - new Date(r.started_at) < 30 * 60000);
@@ -595,7 +614,7 @@ function logboekKaart() {
       <button type="button" data-logf="zittingen" class="${logFilter === 'zittingen' ? 'on' : ''}">Zittingen</button>
       <button type="button" data-logf="alles" class="${logFilter === 'alles' ? 'on' : ''}">Alles</button></div></div>
     <div class="lg-lijst">${items.map(i => i.html).join('') || '<p class="mut" style="padding:6px 0">Nog geen zittingen. Tik op Alles om de uurchecks te zien.</p>'}</div>
-    ${logFilter === 'alles' ? '<p class="mut lg-voet">Elk uur kijkt de app of er iets gebeurt. Zo ja, dan bekijken Voorzitter Eva, Daan en Noor de kansen. Alleen bij een kans van 6 of hoger komt er een zitting.</p>' : ''}
+    ${logFilter === 'alles' ? '<p class="mut lg-voet">Elk uur kijkt de app gratis of er iets gebeurt en spaart dat op. Elke 3 uur (00, 03, 06, 09, 12, 15, 18 en 21 uur) is er een vaste, uitgebreide zitting met alles wat er sindsdien opviel. Groot nieuws met 2 bronnen en jouw vragen krijgen direct een zitting.</p>' : ''}
   </div>`;
 }
 const tekenLogboek = () => { const el = $('#logboek'); if (el) el.innerHTML = voorzittingenKaart(); };
@@ -779,6 +798,7 @@ function renderPortefeuille() {
         ${shorts.map(({ s, p, val }) => { const [bg, fg] = kleurVan(s); const res = val / p.cost - 1; return `<div class="row"><div class="coin" style="background:${bg};color:${fg}">${esc(s)}</div><div class="nm"><b>${esc(D.market.find(m => m.symbol === s)?.name || s)} <span class="tag SHORT">↘ op daling</span></b><span>ingezet bij ${prijs(p.instap)} · nu ${prijs(prijzen[s])}</span>${grensHtml(p, val)}</div><div class="px"><b>${eur(val)}</b><span class="${res >= 0 ? 'up' : 'dn'}">${pct(res, 1)}</span></div></div>`; }).join('')}
         ${!pos.length && !shorts.length ? '<div class="card-b mut">Nog geen posities: alles staat in cash.</div>' : ''}
       </div>
+      ${wedKaart()}
       ${extraOpbrengsten()}
       <div class="card"><div class="card-h"><h2>Laatste besluiten</h2></div>
         ${(D.trades || []).slice(0, 12).map(t => `<div class="row"><span class="tag ${esc(t.actie)}">${esc(t.actie)}</span><div class="nm"><b>${eur(Number(t.bedrag))} ${esc(t.asset)}</b><span>${dag(t.t)} · tegen ${prijs(t.prijs)}</span></div><span class="mono" style="font-size:13px">${t.votes_for == null ? 'auto' : `${t.votes_for}/10`}</span></div>`).join('') || '<div class="card-b mut">Nog geen trades.</div>'}
@@ -918,6 +938,35 @@ function route() {
 addEventListener('hashchange', route);
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { const h = location.hash.slice(1) || 'home'; if (h === 'home') renderHome(); if (h === 'portefeuille') tekenPf(); }, 150); });
 
+// ---------- WEDDENSCHAPPEN (Polymarket, nepgeld) ----------
+// Per weddenschap in één oogopslag: waarop het geld staat (JA of NEE), hoeveel, wat het nu waard is,
+// wat we krijgen als we gelijk hebben, en een link naar de markt.
+const wedLink = x => x.slug ? `https://polymarket.com/market/${encodeURIComponent(x.slug)}` : 'https://polymarket.com';
+function wedKaart({ kort = false } = {}) {
+  const w = D.state?.wedden; if (!w) return '';
+  const open = w.open || [], klaar = w.klaar || [];
+  const nuVan = x => x.aandelen * (x.prijs ?? x.instap);
+  const ingezet = open.reduce((a, x) => a + x.inzet, 0), nuWaard = open.reduce((a, x) => a + nuVan(x), 0);
+  const resultaat = klaar.reduce((a, x) => a + (x.opbrengst || 0) - x.inzet, 0);
+  const plus = x => `${x >= 0 ? '+' : '−'}${eur(Math.abs(x))}`;
+  const rij = x => {
+    const ja = x.uitkomst === 'JA', nu = nuVan(x), winst = nu - x.inzet;
+    const onze = ja ? x.onzeKans : 100 - x.onzeKans, markt = ja ? x.marktKans : 100 - x.marktKans;
+    return `<div class="wed">
+      <div class="wed-kop"><span class="wed-op ${ja ? 'ja' : 'nee'}">${eur(x.inzet, 0)} op ${ja ? 'JA' : 'NEE'}</span>${x.einde ? `<span class="wed-eind">uitslag ${dagNaam(x.einde)}</span>` : ''}</div>
+      <b class="wed-vraag">${esc(x.vraag)}</b>
+      <div class="wed-cijfers"><span><em>Nu waard</em><b class="${winst >= 0 ? 'up' : 'dn'}">${eur(nu)}</b><small>${plus(winst)}</small></span><span><em>Als het ${ja ? 'ja' : 'nee'} wordt</em><b>${eur(x.aandelen)}</b><small>uitbetaling</small></span><span><em>Kans op ${ja ? 'ja' : 'nee'}</em><b>${onze}%</b><small>markt ${markt}%</small></span></div>
+      ${!kort && x.reden ? `<p class="wed-reden">${esc(x.reden)}</p>` : ''}
+      <a class="wed-link" href="${esc(wedLink(x))}" target="_blank" rel="noopener">Bekijk op Polymarket ↗</a>
+    </div>`;
+  };
+  return `<div class="card wedkaart"><div class="card-h"><h2>Weddenschappen</h2><span class="mut" style="font-size:12px">Polymarket · nepgeld</span></div><div class="card-b">
+    <div class="wed-som"><div><b>${eur(ingezet)}</b><span>ingezet in ${open.length} wed${open.length === 1 ? '' : 'den'}</span></div><div><b class="${nuWaard >= ingezet ? 'up' : 'dn'}">${eur(nuWaard)}</b><span>nu waard</span></div><div><b>${eur(Number(w.pot || 0))}</b><span>nog vrij in de wedpot</span></div></div>
+    ${open.map(rij).join('') || '<p class="mut" style="font-size:13px">Nu geen weddenschappen. Het team wedt alleen als het minstens 10 procentpunt anders denkt dan de markt.</p>'}
+    ${klaar.length ? `<div class="wed-af-kop"><span>Afgelopen</span><b class="${resultaat >= 0 ? 'up' : 'dn'}">${plus(resultaat)}</b></div>${klaar.slice(0, kort ? 2 : 5).map(x => `<div class="wed-af"><span class="${x.gewonnen ? 'up' : 'dn'}">${x.gewonnen ? '✓' : '✗'}</span><span>${eur(x.inzet, 0)} op ${x.uitkomst === 'JA' ? 'JA' : 'NEE'}: ${esc(x.vraag)}</span><b class="${x.gewonnen ? 'up' : 'dn'}">${plus((x.opbrengst || 0) - x.inzet)}</b></div>`).join('')}` : ''}
+  </div></div>`;
+}
+
 // ---------- BRONNEN ----------
 
 // ---------- VOORSPEL: dagvoorspelling, wereldthema's, agenda en scorebord ----------
@@ -972,18 +1021,7 @@ function renderVoorspel() {
   // De voorspeller in het debat: gaat vanzelf aan bij 40 nagekeken én 3 punten beter dan de basiskans
   const nB = metBasis.length, trefB = nB ? metBasis.filter(v => v.uitkomst === 'goed').length / nB : 0, aan = nB >= 40 && trefB >= basis + 0.03;
   const debatHtml = `<div class="vs-debat ${aan ? 'aan' : ''}"><div class="vs-debat-r"><b>${aan ? 'Telt mee in het debat' : 'Telt nog niet mee in het debat'}</b><span>${Math.min(nB, 40)} / 40</span></div><div class="vs-voortgang"><i style="width:${Math.min(100, nB / 40 * 100)}%"></i></div><small>${aan ? 'De traders krijgen de voorspelling mee; de inzet schuift mee met de zekerheid.' : 'Vanaf 40 nagekeken voorspellingen, en alleen als hij dan beter scoort dan normaal.'}</small></div>`;
-  const w = D.state?.wedden;
-  const wOpen = w?.open || [], wKlaar = w?.klaar || [];
-  const ingezet = wOpen.reduce((a, x) => a + x.inzet, 0), nuWaard = wOpen.reduce((a, x) => a + x.aandelen * (x.prijs ?? x.instap), 0), afgelopen = wKlaar.reduce((a, x) => a + (x.opbrengst || 0) - x.inzet, 0);
-  const plus = x => `${x >= 0 ? '+' : '−'}${eur(Math.abs(x))}`;
-  const wedHtml = w ? `<div class="card"><div class="card-h"><h2>Weddenschappen</h2><span class="mut" style="font-size:12px">Polymarket · nepgeld</span></div><div class="card-b vs-themas">
-    <div class="wd-kop"><div><b>${eur(ingezet)}</b><span>nu ingezet</span></div><div><b class="${nuWaard >= ingezet ? 'up' : 'dn'}">${eur(nuWaard)}</b><span>nu waard</span></div><div><b class="${afgelopen >= 0 ? 'up' : 'dn'}">${wKlaar.length ? plus(afgelopen) : '–'}</b><span>afgelopen</span></div></div>
-    ${wOpen.map(x => { const nu = x.aandelen * (x.prijs ?? x.instap), onze = x.uitkomst === 'JA' ? x.onzeKans : 100 - x.onzeKans, markt = x.uitkomst === 'JA' ? x.marktKans : 100 - x.marktKans; return `<details class="wd"><summary><b>${esc(x.vraag)}</b>
-      <span class="wd-z">Kans op <strong>${x.uitkomst === 'JA' ? 'ja' : 'nee'}</strong>: wij ${onze}%, de markt ${markt}%</span>
-      <span class="wd-g">${eur(x.inzet)} ingezet → nu <strong class="${nu >= x.inzet ? 'up' : 'dn'}">${eur(nu)}</strong></span></summary>
-      ${x.reden ? `<p>${esc(x.reden)}</p>` : ''}${x.einde ? `<small>Uitslag uiterlijk ${dagNaam(x.einde)}</small>` : ''}</details>`; }).join('') || '<p class="mut" style="font-size:13px">Nu geen weddenschappen. Het team wedt alleen als het duidelijk anders denkt dan de markt.</p>'}
-    ${wKlaar.slice(0, 3).map(x => `<div class="wd-af"><span>${x.gewonnen ? '✓' : '✗'}</span><span>${esc(x.vraag)}</span><b class="${x.gewonnen ? 'up' : 'dn'}">${plus((x.opbrengst || 0) - x.inzet)}</b></div>`).join('')}
-  </div></div>` : '';
+  const wedHtml = wedKaart();
   const scoreHtml = `  <div class="card"><div class="card-h"><h2>Scorebord</h2><span class="mut" style="font-size:12px">${klaar.length} nagekeken</span></div><div class="card-b">
     ${klaar.length ? `<div class="score"><div><b>${goed}/${klaar.length}</b><span>uitgekomen</span></div><div><b>${Math.round(trefkans * 100)}%</b><span>goed</span></div><div><b>${Math.round(gemKans * 100)}%</b><span>verwacht</span></div><div><b>${basis != null ? Math.round(basis * 100) + '%' : '–'}</b><span>normaal</span></div></div>
       <p class="mut vs-oordeel">${trefkans >= gemKans - 0.03 ? (trefkans > 0.55 ? 'De traders zitten vaker goed dan een gok, en ongeveer zo vaak als ze zelf zeiden.' : 'Zo vaak goed als ze zeiden, maar nog niet beter dan kop of munt.') : 'De traders zijn zekerder dan terecht: ze zitten minder vaak goed dan ze zelf denken.'} ${klaar.length < 20 ? 'Na een paar weken zegt dit pas echt iets.' : ''} ${basis != null ? (trefkans > basis + 0.02 ? 'Ze doen het beter dan normaal (gewoon de trend volgen).' : 'Nog niet beter dan normaal (gewoon de trend volgen).') : ''}</p>`
@@ -1021,22 +1059,22 @@ const BRONNEN_LIJST = [
   { groep: 'Koersen', id: 'coingecko', naam: 'CoinGecko', wat: 'Crypto-koersen', sleutel: true, elk: 'uur', url: 'https://www.coingecko.com' },
   { groep: 'Koersen', id: 'bitvavo', naam: 'Bitvavo', wat: 'Controle van de crypto-koersen, en reserve', sleutel: false, elk: 'uur', url: 'https://bitvavo.com' },
   { groep: 'Koersen', id: 'finnhub_koers', naam: 'Finnhub', wat: 'Koersen van aandelen, ETF\'s en goud', sleutel: true, elk: 'uur', url: 'https://finnhub.io' },
-  { groep: 'Koersen', id: 'fmp', naam: 'Financial Modeling Prep', wat: 'Reserve voor aandelen en exact dividend', sleutel: true, elk: 'dag', url: 'https://financialmodelingprep.com' },
+  { groep: 'Koersen', id: 'fmp', naam: 'Financial Modeling Prep', wat: 'Reserve voor aandelen en exact dividend', sleutel: true, elk: 'uur', url: 'https://financialmodelingprep.com' },
   { groep: 'Koersen', id: 'frankfurter', naam: 'ECB-wisselkoers', wat: 'Dollar naar euro (via Frankfurter)', sleutel: false, elk: 'uur', url: 'https://www.frankfurter.app' },
   { groep: 'Nieuws', id: 'finnhub_nieuws', naam: 'Finnhub nieuws', wat: 'Algemeen beurs- en cryptonieuws', sleutel: true, elk: 'uur', url: 'https://finnhub.io' },
-  { groep: 'Nieuws', id: 'finnhub_bedrijf', naam: 'Nieuws per aandeel', wat: 'Nieuws over wat ze bezitten en wat beweegt (Finnhub)', sleutel: true, elk: 'zitting', url: 'https://finnhub.io' },
+  { groep: 'Nieuws', id: 'finnhub_bedrijf', naam: 'Nieuws per aandeel', wat: 'Nieuws over wat ze bezitten en wat beweegt (Finnhub)', sleutel: true, elk: 'uur', url: 'https://finnhub.io' },
   { groep: 'Nieuws', id: 'nos', naam: 'NOS', wat: 'Algemeen en economie', sleutel: false, elk: 'uur', url: 'https://nos.nl' },
   { groep: 'Nieuws', id: 'coindesk', naam: 'CoinDesk', wat: 'Cryptonieuws', sleutel: false, elk: 'uur', url: 'https://www.coindesk.com' },
   { groep: 'Officieel en economie', id: 'ecb', naam: 'ECB', wat: 'Persberichten en rentebesluiten', sleutel: false, elk: 'uur', url: 'https://www.ecb.europa.eu' },
   { groep: 'Officieel en economie', id: 'fed', naam: 'Federal Reserve', wat: 'Rentebesluiten van de VS', sleutel: false, elk: 'uur', url: 'https://www.federalreserve.gov' },
-  { groep: 'Officieel en economie', id: 'sec', naam: 'SEC EDGAR', wat: 'Officiële meldingen van bedrijven', sleutel: false, elk: 'zitting', url: 'https://www.sec.gov/edgar' },
-  { groep: 'Officieel en economie', id: 'cijfers', naam: 'Cijferkalender', wat: 'Wie de komende 7 dagen kwartaalcijfers brengt (Finnhub)', sleutel: true, elk: 'zitting', url: 'https://finnhub.io' },
-  { groep: 'Officieel en economie', id: 'fred', naam: 'FRED', wat: 'Rente, inflatie, werkloosheid en de VIX', sleutel: true, elk: 'zitting', url: 'https://fred.stlouisfed.org' },
-  { groep: 'Officieel en economie', id: 'feargreed', naam: 'Fear & Greed', wat: 'Stemming op de cryptomarkt', sleutel: false, elk: 'zitting', url: 'https://alternative.me/crypto/fear-and-greed-index/' },
+  { groep: 'Officieel en economie', id: 'sec', naam: 'SEC EDGAR', wat: 'Officiële meldingen van bedrijven', sleutel: false, elk: 'uur', url: 'https://www.sec.gov/edgar' },
+  { groep: 'Officieel en economie', id: 'cijfers', naam: 'Cijferkalender', wat: 'Wie de komende 7 dagen kwartaalcijfers brengt (Finnhub)', sleutel: true, elk: 'uur', url: 'https://finnhub.io' },
+  { groep: 'Officieel en economie', id: 'fred', naam: 'FRED', wat: 'Rente, inflatie, werkloosheid en de VIX', sleutel: true, elk: 'uur', url: 'https://fred.stlouisfed.org' },
+  { groep: 'Officieel en economie', id: 'feargreed', naam: 'Fear & Greed', wat: 'Stemming op de cryptomarkt', sleutel: false, elk: 'uur', url: 'https://alternative.me/crypto/fear-and-greed-index/' },
   { groep: 'AI', id: 'anthropic', naam: 'Claude (Anthropic)', wat: 'De hersenen van de traders en de voorzitter', sleutel: true, betaald: true, elk: 'zitting', url: 'https://console.anthropic.com' },
 ];
 // Hoe oud mag het laatste goede contact zijn voor een groen lampje?
-const MAX_UUR = { '5min': 1, uur: 3, zitting: 26, dag: 50 };
+const MAX_UUR = { '5min': 1, uur: 3, zitting: 7, dag: 50 };   // zitting: elke 3 uur, met ruimte voor een gemiste
 function bronLamp(b, s) {
   if (!s) return { kleur: 'grijs', tekst: 'Nog niet gebruikt' };
   if (s.uit) return { kleur: 'grijs', tekst: s.melding || 'Niet ingesteld' };
@@ -1053,7 +1091,7 @@ function renderBronnen() {
   const leeg = rijen.filter(r => !r.s).length, uit = tel('grijs') - leeg;
   const groepen = [...new Set(BRONNEN_LIJST.map(b => b.groep))];
   const laatst = Object.values(st).map(s => s?.t).filter(Boolean).sort().at(-1);
-  const ELK = { '5min': 'elke 5 min', uur: 'elk uur', zitting: 'bij elke zitting', dag: 'dagelijks' };
+  const ELK = { '5min': 'elke 5 min', uur: 'elk uur', zitting: 'bij elke zitting (elke 3 uur)', dag: 'dagelijks' };
   const k = D.state?.kosten, kostPct = k ? Math.min(1, k.eur / (k.budget || 50)) : 0;
   $('#v-bronnen').innerHTML = `
   <h2 class="pagetitle">Bronnen</h2>
@@ -1066,7 +1104,7 @@ function renderBronnen() {
     <div class="bs-top"><div class="bs-groot"><b style="${tel('groen') ? '' : 'color:var(--mut)'}">${tel('groen')}</b><span>van de ${rijen.length} actief</span></div>
     <div class="bs-chips">${tel('rood') ? `<span class="chip dn">${tel('rood')} werkt niet</span>` : ''}${tel('oranje') ? `<span class="chip" style="color:#B45309">${tel('oranje')} lang stil</span>` : ''}${uit ? `<span class="chip">${uit} niet ingesteld</span>` : ''}${leeg ? `<span class="chip">${leeg} nog niet gebruikt</span>` : ''}</div></div>
     <div class="bs-balk">${rijen.map(r => `<i class="${r.l.kleur}"></i>`).join('')}</div>
-    <p class="mut" style="font-size:12.5px;margin-top:10px">${laatst ? `Laatste contact ${geleden(laatst)}. ` : 'De lampjes gaan aan na de eerste uurcheck. '}Elk uur haalt de app koersen en nieuws op (de nieuwsreflex kijkt daarnaast elke 5 minuten), en bij een zitting alles.</p>
+    <p class="mut" style="font-size:12.5px;margin-top:10px">${laatst ? `Laatste contact ${geleden(laatst)}. ` : 'De lampjes gaan aan na de eerste uurcheck. '}Elk uur controleert de app alle bronnen (de nieuwsreflex kijkt daarnaast elke 5 minuten). Elke 3 uur is er een zitting.</p>
   </div></div>
   <div class="grid"><div class="col">
   ${groepen.map(g => `<div class="card"><div class="card-h"><h2>${esc(g)}</h2></div>

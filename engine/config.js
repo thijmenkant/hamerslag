@@ -111,11 +111,15 @@ export const STAKING = { ETH: 0.025, SOL: 0.055, ADA: 0.022, DOT: 0.10, ATOM: 0.
 // Uurcheck: elk uur kijken of er iets gebeurt (kost geen AI). Zo ja: een voorzitting bekijkt de kansen
 // (één goedkope AI-aanroep) en besluit pas daarna of er een echte zitting komt.
 export const ZITTING = {
+  // Vaste zittingen: elke 3 uur (Nederlandse tijd 00, 03, 06, 09, 12, 15, 18 en 21 uur), altijd, zonder voorzitting vooraf.
+  // De uurchecks daartussen zijn gratis: ze werken koersen en bronnen bij en sparen wat opvalt op voor de volgende zitting.
+  elkeUur: 3,
+  uitgebreid: { radar: 30, nieuws: 20, dagkoersen: 12, wedmarkten: 8, debatDelen: [4, 4, 4, 3] },
   rustMin: 25,                  // minimaal 25 minuten na de vorige zitting
   bezigMaxMin: 15,              // een zitting die nog 'bezig' is en jonger dan 15 minuten: niets starten (geen dubbele zittingen)
-  stilteUur: 12,                // na 12 uur zonder zitting kijkt de voorzitting sowieso even rond
-  maxPerDag: 16,                // gewone zittingen per 24 uur (spoedzittingen tellen apart)
-  minScore: 6,                  // de voorzitting houdt alleen een zitting bij een kans met score 6 of hoger
+  stilteUur: 12,                // (oud, van de voorzitting) na 12 uur zonder zitting sowieso even rondkijken
+  maxPerDag: 16,                // (oud) gewone zittingen per 24 uur
+  minScore: 6,                  // (oud) de voorzitting hield alleen een zitting bij een kans met score 6 of hoger
   // Hoeveel moet iets bewegen om op te vallen? [in het afgelopen uur, sinds de vorige zitting]
   drempel: {
     cryptoGroot: [0.02, 0.04],  // top 10 crypto

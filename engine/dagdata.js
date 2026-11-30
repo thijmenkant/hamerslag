@@ -1,6 +1,7 @@
 // Echte dagkoersen voor de voorspeller: dag-RSI, 50- en 200-daags gemiddelde, afstand tot de jaartop
 // en BASISKANSEN (hoe vaak ging dit omhoog over zoveel handelsdagen in het afgelopen jaar).
-// Bronnen (gratis, geen sleutel): Yahoo Finance voor aandelen/ETF's (Stooq als reserve), Bitvavo voor crypto.
+// Bronnen (gratis, geen sleutel): Yahoo Finance voor aandelen/ETF's (de tweede Yahoo-server als reserve), Bitvavo voor crypto.
+// Stooq was eerst de reserve, maar geeft sinds november 2026 een controlepagina in plaats van koersen.
 import { BEURS_DICHT } from './config.js';
 
 const TIMEOUT = 15000;
@@ -12,17 +13,14 @@ async function haal(url, soort = 'json') {
   return soort === 'json' ? r.json() : r.text();
 }
 
-async function yahoo(sym) {
-  const j = await haal(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=2y&interval=1d`);
+async function yahoo(sym, server = 'query1') {
+  const j = await haal(`https://${server}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=2y&interval=1d`);
   const res = j?.chart?.result?.[0];
   const ts = res?.timestamp || [], c = res?.indicators?.adjclose?.[0]?.adjclose || res?.indicators?.quote?.[0]?.close || [];
   return ts.map((t, i) => ({ d: new Date(t * 1000).toISOString().slice(0, 10), c: c[i] })).filter(x => Number.isFinite(x.c) && x.c > 0);
 }
 
-async function stooq(sym) {
-  const csv = await haal(`https://stooq.com/q/d/l/?s=${sym.toLowerCase()}.us&i=d`, 'text');
-  return csv.trim().split('\n').slice(1).map(r => r.split(',')).map(([d, , , , c]) => ({ d, c: Number(c) })).filter(x => /^\d{4}-/.test(x.d) && x.c > 0).slice(-520);
-}
+const yahooReserve = sym => yahoo(sym, 'query2');
 
 async function bitvavo(sym) {
   const rows = await haal(`https://api.bitvavo.com/v2/${sym}-EUR/candles?interval=1d&limit=520`);
@@ -33,7 +31,7 @@ async function bitvavo(sym) {
 export async function fetchDagkoersen(assets, { bronnen = {} } = {}) {
   const uit = {};
   await Promise.all(assets.map(async a => {
-    const pogingen = a.kind === 'crypto' ? [bronnen.crypto || bitvavo] : [bronnen.aandeel || yahoo, bronnen.reserve || stooq];
+    const pogingen = a.kind === 'crypto' ? [bronnen.crypto || bitvavo] : [bronnen.aandeel || yahoo, bronnen.reserve || yahooReserve];
     for (const f of pogingen) {
       try { const r = await f(a.symbol); if (r.length >= 60) { uit[a.symbol] = r; return; } } catch { /* volgende bron */ }
     }

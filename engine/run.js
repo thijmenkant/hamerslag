@@ -2,11 +2,13 @@ import { maakVoortgang } from './voortgang.js';
 import { maakUitleg, simpelNieuws } from './uitleg.js';
 import { naarMarktRijen } from './markt.js';
 import { bewaarIn } from './bronstatus.js';
-// Eén zitting van Hamerslag. Wordt gestart door de uurcheck (zittingscheck.js) of de nieuwsreflex.
+// Eén zitting van Hamerslag. Wordt gestart door de uurcheck (zittingscheck.js, elke 3 uur een vaste, uitgebreide zitting) of de nieuwsreflex.
 //   node run.js            → echte ronde (met sleutels uit de omgeving)
 //   DRY_RUN=1 node run.js  → oefenronde zonder internet en zonder database
 
-import { CONFIG, SYMS, RADAR_MAX, vindAsset, env, MODELLEN, START_MODEL } from './config.js';
+import { CONFIG, SYMS, RADAR_MAX, ZITTING, vindAsset, env, MODELLEN, START_MODEL } from './config.js';
+import { fetchDagkoersen, dagIndicatoren, dagRegel } from './dagdata.js';
+import { fetchWedmarkten } from './wedmarkt.js';
 import { push as pushEcht } from './push.js';
 import { START_TRADERS } from './traders.js';
 import { verzamelBronnen, maakPakket } from './sources.js';
@@ -22,8 +24,9 @@ import * as llmEcht from './llm.js';
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = llmEcht, beurtPauze = Number(env('TURN_DELAY_MS', 2500)), nu = new Date(), spoed = null, push = pushEcht, dividendData = haalDividendData, aanleiding = null, agenda = null } = {}) {
-  log(`Hamerslag ${spoed ? 'SPOEDZITTING' : 'ronde'} start (opslag: ${db.soort}, model: ${CONFIG.model})`);
+export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = llmEcht, beurtPauze = Number(env('TURN_DELAY_MS', 2500)), nu = new Date(), spoed = null, push = pushEcht, dividendData = haalDividendData, aanleiding = null, agenda = null, focus = [], uitgebreid = false, extraBronnen = haalExtraBronnen } = {}) {
+  const U = ZITTING.uitgebreid;
+  log(`Hamerslag ${spoed ? 'SPOEDZITTING' : uitgebreid ? 'vaste zitting (uitgebreid)' : 'ronde'} start (opslag: ${db.soort}, model: ${CONFIG.model})`);
 
   // 1. Traders en markt laden
   let traders = await db.loadTraders();
@@ -37,7 +40,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   // 2. Bronnen ophalen (met live voortgang voor de statusbalk in de app)
   const vraagA = aanleiding?.find(a => a.soort === 'vraag');
   const vg = maakVoortgang(db, { fase: 'zitting', spoed: !!spoed, onderwerp: vraagA ? vraagA.tekst.replace(/^vraag van de eigenaar: /, 'Jouw vraag: ') : spoed ? spoed.titel : (aanleiding || []).filter(a => a.soort !== 'agenda').map(a => a.tekst).join(' · ') });
-  const ruw = await bronnen({ bezit: bezitVan(await db.loadState()), focus: [...(agenda || []).map(k => k.asset), ...(spoed?.assets || [])], nu });
+  const ruw = await bronnen({ bezit: bezitVan(await db.loadState()), focus: [...(agenda || []).map(k => k.asset), ...(spoed?.assets || []), ...focus], nu, ...(uitgebreid ? { maxNieuws: U.nieuws } : {}) });
   ruw.fouten.forEach(f => log('⚠ bron mislukt:', f));
   if (spoed && !ruw.nieuws.some(n => n.url === spoed.url)) ruw.nieuws.unshift(spoed);
   if (!ruw.koersen.length) { await vg.stop(); throw new Error('Geen enkele koers opgehaald, ronde afgebroken.'); }
@@ -47,8 +50,22 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   // Koersgeschiedenis bijwerken (1 punt per ronde) en indicatoren berekenen
   const { rijen: marktRows, ind } = naarMarktRijen(ruw.koersen, markt);
   await db.upsertMarket(marktRows);
-  const radar = kiesRadar(ruw, await db.loadState(), spoed, agenda);
+  const radar = kiesRadar(ruw, await db.loadState(), spoed, agenda, { focus, max: uitgebreid ? U.radar : RADAR_MAX });
   const pakket = maakPakket(ruw, ind, radar);
+  // Vaste zitting: ook de langere termijn (echte dagkoersen) en wat wedmarkten verwachten
+  if (uitgebreid && extraBronnen) {
+    try {
+      const ex = await extraBronnen({ radar: radar.slice(0, U.dagkoersen), nu });
+      for (const [sym, reeks] of Object.entries(ex.dag || {})) {
+        const regel = dagRegel(dagIndicatoren(reeks)); if (!regel) continue;
+        const a = vindAsset(sym) || {}, crypto = a.soort === 'crypto';
+        pakket.push({ id: `B${pakket.length + 1}`, kind: 'dagkoers', publisher: crypto ? 'Bitvavo (dagkoersen)' : 'Yahoo Finance (dagkoersen)', title: `${a.naam || sym} (${sym}) op de langere termijn: ${regel}`, url: crypto ? `https://bitvavo.com/nl/markets/${sym}-EUR` : `https://finance.yahoo.com/quote/${sym}`, published_at: `${reeks.at(-1).d}T21:00:00Z`, data: { sym } });
+      }
+      for (const w of (ex.wed || []).slice(0, U.wedmarkten)) {
+        pakket.push({ id: `B${pakket.length + 1}`, kind: 'wedmarkt', publisher: 'Polymarket', title: `Wedmarkt: ${w.vraag}: ${w.kans}% kans${w.einde ? ` (loopt tot ${w.einde})` : ''}`, url: w.slug ? `https://polymarket.com/market/${w.slug}` : 'https://polymarket.com', published_at: nu.toISOString(), data: { kans: w.kans, einde: w.einde } });
+      }
+    } catch (e) { log('⚠ extra bronnen (dagkoersen, wedmarkten) mislukt:', e.message); }
+  }
   // De voorspeller als bron in het debat, maar alleen als hij zich bewezen heeft
   let voorspeller = { aan: false }, openVoorspellingen = [];
   try {
@@ -177,7 +194,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       const toegestaan = [context({ traders: actief, pakket: [], staat, prijzen, recent: [] }), ...voorstellen.map(p => p.bedrag), voorstel.bedrag];
       const evaModel = spaarstand ? MODELLEN.haiku.id : MODELLEN.sonnet.id;
       const goedeBeurten = [];                       // alles wat in de zaal gezegd is (zonder geschrapte bijdragen)
-      const DELEN = 3, PER_DEEL = [4, 4, 3];
+      const PER_DEEL = uitgebreid ? U.debatDelen : [4, 4, 3], DELEN = PER_DEEL.length, MAX_BEURTEN = PER_DEEL.reduce((a, b) => a + b, 0);
       let traderBeurten = 0, geweigerd = 0, geschrapt = 0;
       const naamVan = id => actief.find(t => t.id === id)?.name || id;
       const zegEva = async moment => {
@@ -192,14 +209,14 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
         return b.woord;
       };
       let woord = await zegEva('open');
-      for (let deel = 1; deel <= DELEN && traderBeurten < 14; deel++) {
+      for (let deel = 1; deel <= DELEN && traderBeurten < MAX_BEURTEN; deel++) {
         let lijst = [];
         try {
           const r = controleerDebat(await llm.vraagJson(debatDeelPrompt(goedeBeurten, actief, { deel, delen: DELEN, woord, aantal: PER_DEEL[deel - 1] }), { maxTokens: 1500, vastDeel: vastDebat }), actief, pakket);
           geweigerd += r.geweigerd; lijst = r.beurten.filter(b => b.id !== 'voorzitter');
         } catch (e) { log(`⚠ debatdeel ${deel} mislukt:`, e.message); }
         if (lijst.length && goedeBeurten.at(-1)?.id === lijst[0].id) { lijst.shift(); geweigerd++; }   // niemand twee keer achter elkaar
-        lijst = lijst.slice(0, 14 - traderBeurten);
+        lijst = lijst.slice(0, MAX_BEURTEN - traderBeurten);
         // Strengere bronnencheck: eerst de cijfers, daarna een onafhankelijke controleur
         for (const b of lijst) { const c = cijferCheck(b.tekst, b.bronnen, pakket, toegestaan); if (!c.ok) b.geschrapt = c.reden; }
         const teChecken = lijst.filter(b => !b.geschrapt);
@@ -309,13 +326,23 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
 
 const fin = v => (Number.isFinite(v) ? v : null);
 
+// Extra bronnen voor een vaste zitting (gratis, geen sleutel): echte dagkoersen en wedmarkten
+export async function haalExtraBronnen({ radar, nu }) {
+  const [dag, wed] = await Promise.all([
+    fetchDagkoersen(radar.map(sym => ({ symbol: sym, kind: vindAsset(sym)?.soort === 'crypto' ? 'crypto' : 'aandeel' }))).catch(() => ({})),
+    fetchWedmarkten({ nu }).catch(() => []),
+  ]);
+  return { dag, wed };
+}
+
 // De radar: welke assets krijgen de traders deze ronde te zien? (max RADAR_MAX)
 // 1. wat we bezitten, 2. assets uit het spoednieuws en het nieuws, 3. grootste bewegers, 4. de grote namen.
-export function kiesRadar(ruw, staat, spoed, agenda = null) {
+export function kiesRadar(ruw, staat, spoed, agenda = null, { focus = [], max = RADAR_MAX } = {}) {
   const beschikbaar = new Set(ruw.koersen.map(k => k.sym));
   const lijst = [];
-  const voeg = s => { if (beschikbaar.has(s) && !lijst.includes(s) && lijst.length < RADAR_MAX) lijst.push(s); };
+  const voeg = s => { if (beschikbaar.has(s) && !lijst.includes(s) && lijst.length < max) lijst.push(s); };
   (agenda || []).map(k => k.asset).forEach(voeg);
+  focus.forEach(voeg);
   bezitVan(staat).forEach(voeg);
   (spoed?.assets || []).forEach(voeg);
   ruw.nieuws.slice().sort((a, b) => b.belang - a.belang).flatMap(n => n.assets || []).forEach(voeg);

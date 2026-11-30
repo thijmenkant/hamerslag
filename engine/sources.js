@@ -3,6 +3,7 @@
 // waar mogelijk een link. De traders mogen alleen naar deze ids verwijzen.
 
 import { meld, meet, uitgezet } from './bronstatus.js';
+import { getJsonHerhaal } from './haal.js';
 import { fetchBedrijfsnieuws, fetchCijferkalender, fetchSecMeldingen, fetchMacro, cijferTitel, macroTitel } from './extra.js';
 import { CONFIG, KOPPELING, GEWICHT, CRYPTO_TOP, STABLES, ASSETS, AANDELEN, ETFS, UNIVERSUM, registreer, vindAsset, trefwoorden, env } from './config.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -116,8 +117,8 @@ export async function fetchFearGreed() {
 export async function fetchNews({ maxUren = CONFIG.nieuwsMaxUren, max = CONFIG.maxNieuws } = {}) {
   const key = env('FINNHUB_KEY');
   const lijsten = await Promise.all([
-    key ? getJson(`https://finnhub.io/api/v1/news?category=general&token=${key}`).then(a => { meld('finnhub_nieuws', true, { aantal: `${a.length} berichten` }); return a.map(n => ({ ...n, cat: 'markt' })); }).catch(e => { meld('finnhub_nieuws', false, { melding: e.message }); return []; }) : (uitgezet('finnhub_nieuws', 'Zet FINNHUB_KEY'), []),
-    key ? getJson(`https://finnhub.io/api/v1/news?category=crypto&token=${key}`).then(a => a.map(n => ({ ...n, cat: 'crypto' }))).catch(() => []) : [],
+    key ? getJsonHerhaal(`https://finnhub.io/api/v1/news?category=general&token=${key}`).then(a => { if (!Array.isArray(a)) throw new Error('onverwacht antwoord van Finnhub'); meld('finnhub_nieuws', true, { aantal: `${a.length} berichten` }); return a.map(n => ({ ...n, cat: 'markt' })); }).catch(e => { meld('finnhub_nieuws', false, { melding: e.message.replace(key, '…') }); return []; }) : (uitgezet('finnhub_nieuws', 'Zet FINNHUB_KEY'), []),
+    key ? getJsonHerhaal(`https://finnhub.io/api/v1/news?category=crypto&token=${key}`).then(a => (Array.isArray(a) ? a : []).map(n => ({ ...n, cat: 'crypto' }))).catch(() => []) : [],
     ...RSS.map(b => fetchRss(b).then(a => { meld(b.id, true, { aantal: `${a.length} berichten` }); return a; }).catch(e => { meld(b.id, false, { melding: e.message }); return []; })),
   ]);
   return verwerkNieuws(lijsten.flat(), { maxUren, max });
@@ -135,8 +136,8 @@ export const veilig = (tekst, max = 300) => String(tekst || '')
   .replace(/\s+/g, ' ').trim().slice(0, max);
 export let gefilterd = 0;
 
-export function verwerkNieuws(ruw, { maxUren = CONFIG.nieuwsMaxUren, max = CONFIG.maxNieuws } = {}) {
-  const grens = Date.now() - maxUren * 3600 * 1000;
+export function verwerkNieuws(ruw, { maxUren = CONFIG.nieuwsMaxUren, max = CONFIG.maxNieuws, nu = new Date() } = {}) {
+  const grens = nu.getTime() - maxUren * 3600 * 1000;
   const gezien = new Set();
   return ruw
     .filter(n => n.headline && n.datetime * 1000 >= grens)
@@ -242,13 +243,13 @@ export async function haalKoersen({ usdEur = 0.93, bezit = [], fouten = [], stoc
   return [...crypto, ...stocksLijst];
 }
 
-export async function verzamelBronnen({ bezit = [], focus = [], nu = new Date() } = {}) {
+export async function verzamelBronnen({ bezit = [], focus = [], nu = new Date(), maxNieuws = CONFIG.maxNieuws } = {}) {
   const fouten = [];
   const veilig = async (naam, fn) => { try { return await fn(); } catch (e) { fouten.push(`${naam}: ${e.message}`); return null; } };
   const usdEur = await veilig('Wisselkoers', () => meet('frankfurter', fetchUsdEur, r => `$1 = €${r.koers.toFixed(2).replace('.', ',')}`));
   const [koersen, nieuws, fng] = await Promise.all([
     haalKoersen({ usdEur: usdEur?.koers ?? 0.93, bezit, fouten }),
-    veilig('Finnhub nieuws', fetchNews),
+    veilig('Finnhub nieuws', () => fetchNews({ max: maxNieuws })),
     veilig('Fear & Greed', () => meet('feargreed', fetchFearGreed, r => `${r.waarde}/100`)),
   ]);
   // Extra: nieuws per aandeel, officiële SEC-meldingen, de cijferkalender en de grote economische cijfers.
@@ -262,7 +263,7 @@ export async function verzamelBronnen({ bezit = [], focus = [], nu = new Date() 
     env('FRED_KEY') ? veilig('FRED', () => meet('fred', fetchMacro, r => `${r.length} cijfers`)) : (uitgezet('fred', 'Zet FRED_KEY'), []),
   ]);
   const titels = new Set((nieuws || []).map(n => n.titel.toLowerCase().slice(0, 60)));
-  const extraNieuws = verwerkNieuws([...(sec || []), ...(bn || [])], { max: 8 }).filter(n => !titels.has(n.titel.toLowerCase().slice(0, 60)));
+  const extraNieuws = verwerkNieuws([...(sec || []), ...(bn || [])], { max: 8, nu }).filter(n => !titels.has(n.titel.toLowerCase().slice(0, 60)));
   return { usdEur, koersen, nieuws: [...(nieuws || []), ...extraNieuws], fng, cijfers: cijfers || [], macro: macro || [], fouten };
 }
 

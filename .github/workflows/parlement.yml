@@ -2,7 +2,7 @@ name: Hamerslag uurcheck
 
 on:
   schedule:
-    - cron: '7 * * * *'      # reserve, 7 over het uur: precies op het hele uur slaat GitHub geplande taken vaak over
+    - cron: '7 * * * *'      # reserve, 7 over het uur: precies op het hele uur slaat GitHub geplande taken vaak over. Elke 3 uur wordt de check een zitting.
   workflow_dispatch:          # knop "Run workflow" (start direct een zitting) en de externe wekker (alleen de uurcheck)
     inputs:
       zitting:

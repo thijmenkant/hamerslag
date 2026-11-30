@@ -164,7 +164,7 @@ export async function controle({ fetchFn = fetch, log = console.log } = {}) {
   try {
     const { fetchDagkoersen } = await import('./dagdata.js');
     const d = await fetchDagkoersen([{ symbol: 'SPY', kind: 'etf' }, { symbol: 'BTC', kind: 'crypto' }]);
-    d.SPY?.length >= 200 ? goed(`Dagkoersen aandelen (Yahoo/Stooq): ${d.SPY.length} dagen SPY`) : let_op('Dagkoersen aandelen (Yahoo/Stooq) niet bereikbaar', 'de voorspeller valt terug op de uur-RSI');
+    d.SPY?.length >= 200 ? goed(`Dagkoersen aandelen (Yahoo): ${d.SPY.length} dagen SPY`) : let_op('Dagkoersen aandelen (Yahoo) niet bereikbaar', 'de voorspeller valt terug op de uur-RSI');
     d.BTC?.length >= 200 ? goed(`Dagkoersen crypto (Bitvavo): ${d.BTC.length} dagen BTC`) : let_op('Dagkoersen crypto (Bitvavo) niet bereikbaar', 'de voorspeller valt terug op de uur-RSI');
   } catch (e) { let_op('Dagkoersen: fout', e.message); }
   try {
