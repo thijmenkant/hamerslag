@@ -2,7 +2,7 @@ import { maakVoortgang } from './voortgang.js';
 import { maakUitleg, simpelNieuws } from './uitleg.js';
 import { naarMarktRijen } from './markt.js';
 import { bewaarIn } from './bronstatus.js';
-// Eén zitting van Hamerslag. Wordt gestart door de uurcheck (zittingscheck.js, elke 3 uur een vaste, uitgebreide zitting) of de nieuwsreflex.
+// Eén zitting van Hamerslag. Wordt gestart door de uurcheck (zittingscheck.js, 7 vaste, uitgebreide zittingen per dag) of de nieuwsreflex.
 //   node run.js            → echte ronde (met sleutels uit de omgeving)
 //   DRY_RUN=1 node run.js  → oefenronde zonder internet en zonder database
 

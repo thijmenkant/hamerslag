@@ -6,7 +6,7 @@
 //     de Amerikaanse beurs is net open, er is nieuw nieuws, iets in bezit brengt kwartaalcijfers.
 //     Dat wordt opgespaard voor de volgende zitting.
 //
-// Elke 3 uur (Nederlandse tijd 00, 03, 06, 09, 12, 15, 18 en 21 uur): een vaste, uitgebreide zitting
+// 7 keer per dag (Nederlandse tijd 00, 05, 10, 13, 16, 18 en 21 uur): een vaste, uitgebreide zitting
 //   met alles wat er sinds de vorige zitting opviel als aanleiding. Geen voorzitting meer vooraf:
 //   dat scheelt elk uur een Sonnet-aanroep.
 //
@@ -27,13 +27,20 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const pct = v => (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(1).replace('.', ',') + '%';
 const nlTijd = d => d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
 
-// Het blok van 3 uur waarin `nu` valt, in Nederlandse tijd: 15:40 → 15:00, 17:59 → 15:00, 18:00 → 18:00.
+// Het blok waarin `nu` valt: vanaf de laatste vaste zittingstijd (Nederlandse tijd). Met 16 en 18 uur: 17:40 → 16:00.
+const uurNLvan = d => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(d));
 export function zittingsBlok(nu) {
-  const uurNL = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(nu));
-  const begin = new Date(nu); begin.setUTCMinutes(0, 0, 0);
-  return new Date(begin.getTime() - (uurNL % ZITTING.elkeUur) * 3600e3);
+  const uren = new Set(ZITTING.uren);
+  let t = new Date(nu); t.setUTCMinutes(0, 0, 0);
+  for (let i = 0; i < 24 && !uren.has(uurNLvan(t)); i++) t = new Date(t.getTime() - 3600e3);
+  return t;
 }
-export const volgendeZitting = nu => new Date(zittingsBlok(nu).getTime() + ZITTING.elkeUur * 3600e3);
+export function volgendeZitting(nu) {
+  const uren = new Set(ZITTING.uren);
+  let t = new Date(nu); t.setUTCMinutes(0, 0, 0);
+  for (let i = 0; i < 25; i++) { t = new Date(t.getTime() + 3600e3); if (uren.has(uurNLvan(t))) return t; }
+  return t;
+}
 // Telt mee als de vaste zitting van een blok: alles behalve een spoedzitting of een zitting op jouw vraag
 export const isVasteZitting = r => !r.spoed && !(r.aanleiding || []).some(a => a.soort === 'vraag');
 
@@ -197,7 +204,7 @@ export async function zittingscheck({ db = maakDb(), koersen = alleKoersen, nieu
   }
   staat.opgespaard = [];
   await bewaar();
-  await db.insertVoorzitting?.({ t: nu.toISOString(), aanleiding: aanleiding.slice(1), kansen: [], besluit: 'ZITTING', reden: `Vaste zitting van ${nlTijd(blok)} (elke ${ZITTING.elkeUur} uur).` });
+  await db.insertVoorzitting?.({ t: nu.toISOString(), aanleiding: aanleiding.slice(1), kansen: [], besluit: 'ZITTING', reden: `Vaste zitting van ${nlTijd(blok)} (${ZITTING.uren.length} per dag).` });
   log(`uurcheck: vaste zitting van ${nlTijd(blok)} · ${aanleiding.slice(1).map(r => r.tekst).join(' · ') || 'geen bijzonderheden'}`);
   await vg.stop();   // de zitting zet zelf zijn eigen voortgang
   const focus = [...new Set(aanleiding.map(r => r.sym).filter(Boolean))];

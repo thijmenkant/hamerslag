@@ -80,12 +80,13 @@ function volgendeRonde() {
   const d = new Date();
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1, 0, 0);
 }
-// Vaste zitting elke 3 uur, Nederlandse tijd: 00, 03, 06, 09, 12, 15, 18 en 21 uur
-const ZITTING_ELKE = 3;
+// Vaste zittingen, 7 per dag, Nederlandse tijd (zelfde lijst als ZITTING.uren in engine/config.js)
+const ZITTING_UREN = [0, 5, 10, 13, 16, 18, 21];
 function volgendeZitting() {
-  const d = new Date(), uurNL = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(d));
-  const t = new Date(d); t.setMinutes(0, 0, 0);
-  return new Date(t.getTime() + (ZITTING_ELKE - uurNL % ZITTING_ELKE) * 3600e3);
+  const uurVan = d => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(d));
+  let t = new Date(); t.setMinutes(0, 0, 0);
+  for (let i = 0; i < 25; i++) { t = new Date(t.getTime() + 3600e3); if (ZITTING_UREN.includes(uurVan(t))) return t; }
+  return t;
 }
 const uurNL = d => d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
 // Wat een uurcheck besloot, in gewone taal. Oude records (vóór december 2026) komen nog van de voorzitting.
@@ -332,7 +333,7 @@ function tegelsKaart(r, vz) {
   return `<div class="tegels">
     <a class="tegel" href="#zaal"><span class="eyebrow">${bezig ? 'Nu in de zaal' : 'Laatste zitting'}</span><b>${p ? `${esc(p.asset)} ${actieW(p.actie, 1).toLowerCase()}` : bezig ? 'Debat loopt' : r ? 'Geen voorstel' : 'Nog geen'}</b>${bezig ? '<span class="tag ZIT">LIVE</span>' : r && p && r.votes_for != null ? `<span class="tag ${ok ? 'VOOR' : 'AF'}">${ok ? 'JA' : 'NEE'} · ${voor}–${n - voor}</span>` : r ? `<span class="tag NIKS">${r.status === 'fout' ? 'MISLUKT' : 'GEEN TRADE'}</span>` : ''}</a>
     <div class="tegel"><span class="eyebrow">Uurcheck ${vz ? tijd(vz.t) : ''}</span><b>${k ? `${esc(k.asset)} · kans ${k.score}/10` : vz?.aanleiding?.[0]?.sym ? `${esc(vz.aanleiding[0].sym)} viel op` : vz ? 'Rustig uur' : 'Nog geen'}</b>${vz ? `<span class="tag ${checkVan(vz).tag}">${checkVan(vz).kort}</span>` : ''}</div>
-    <div class="tegel"><span class="eyebrow">Volgende zitting</span><b id="tegelCheck">${uurNL(volgendeZitting())}</b><span class="mut" style="font-size:11.5px">elke 3 uur</span></div>
+    <div class="tegel"><span class="eyebrow">Volgende zitting</span><b id="tegelCheck">${uurNL(volgendeZitting())}</b><span class="mut" style="font-size:11.5px">7 per dag</span></div>
     <div class="tegel"><span class="eyebrow">Vandaag</span><b>${zitV} zitting${zitV === 1 ? '' : 'en'}</b><span class="mut" style="font-size:11.5px">${chkV} uurcheck${chkV === 1 ? '' : 's'}</span></div>
   </div>`;
 }
@@ -367,7 +368,7 @@ function zittingInhoud(r, msgs, { kort = false } = {}) {
 function voorzittingenKaart() {
   if (logboekOpen) return `${logboekKaart()}<button type="button" class="btn licht" data-logboek="dicht" style="margin-top:-4px">Logboek inklappen</button>`;
   const lijst = (D.voorzittingen || []).slice(0, 4);
-  return `<div class="card"><div class="card-h"><h2>Uurchecks</h2><span class="mut" style="font-size:12px">elk uur · zitting elke 3 uur</span></div>
+  return `<div class="card"><div class="card-h"><h2>Uurchecks</h2><span class="mut" style="font-size:12px">elk uur · 7 zittingen per dag</span></div>
     <div class="card-b vakken" style="padding-top:6px">${lijst.map(v => {
       const kk = (v.kansen || [])[0], rust = v.besluit === 'RUSTIG', c = checkVan(v);
       const ond = v.aanleiding?.[0]?.tekst?.replace(/^nieuws: /, '') || (v.besluit === 'ZITTING' ? 'Vaste zitting' : 'Niets bewogen, geen nieuw nieuws');
@@ -614,7 +615,7 @@ function logboekKaart() {
       <button type="button" data-logf="zittingen" class="${logFilter === 'zittingen' ? 'on' : ''}">Zittingen</button>
       <button type="button" data-logf="alles" class="${logFilter === 'alles' ? 'on' : ''}">Alles</button></div></div>
     <div class="lg-lijst">${items.map(i => i.html).join('') || '<p class="mut" style="padding:6px 0">Nog geen zittingen. Tik op Alles om de uurchecks te zien.</p>'}</div>
-    ${logFilter === 'alles' ? '<p class="mut lg-voet">Elk uur kijkt de app gratis of er iets gebeurt en spaart dat op. Elke 3 uur (00, 03, 06, 09, 12, 15, 18 en 21 uur) is er een vaste, uitgebreide zitting met alles wat er sindsdien opviel. Groot nieuws met 2 bronnen en jouw vragen krijgen direct een zitting.</p>' : ''}
+    ${logFilter === 'alles' ? '<p class="mut lg-voet">Elk uur kijkt de app gratis of er iets gebeurt en spaart dat op. 7 keer per dag (00, 05, 10, 13, 16, 18 en 21 uur) is er een vaste, uitgebreide zitting met alles wat er sindsdien opviel. Groot nieuws met 2 bronnen en jouw vragen krijgen direct een zitting.</p>' : ''}
   </div>`;
 }
 const tekenLogboek = () => { const el = $('#logboek'); if (el) el.innerHTML = voorzittingenKaart(); };
@@ -1074,7 +1075,7 @@ const BRONNEN_LIJST = [
   { groep: 'AI', id: 'anthropic', naam: 'Claude (Anthropic)', wat: 'De hersenen van de traders en de voorzitter', sleutel: true, betaald: true, elk: 'zitting', url: 'https://console.anthropic.com' },
 ];
 // Hoe oud mag het laatste goede contact zijn voor een groen lampje?
-const MAX_UUR = { '5min': 1, uur: 3, zitting: 7, dag: 50 };   // zitting: elke 3 uur, met ruimte voor een gemiste
+const MAX_UUR = { '5min': 1, uur: 3, zitting: 11, dag: 50 };   // zitting: grootste gat is 5 uur, met ruimte voor een gemiste
 function bronLamp(b, s) {
   if (!s) return { kleur: 'grijs', tekst: 'Nog niet gebruikt' };
   if (s.uit) return { kleur: 'grijs', tekst: s.melding || 'Niet ingesteld' };
@@ -1091,7 +1092,7 @@ function renderBronnen() {
   const leeg = rijen.filter(r => !r.s).length, uit = tel('grijs') - leeg;
   const groepen = [...new Set(BRONNEN_LIJST.map(b => b.groep))];
   const laatst = Object.values(st).map(s => s?.t).filter(Boolean).sort().at(-1);
-  const ELK = { '5min': 'elke 5 min', uur: 'elk uur', zitting: 'bij elke zitting (elke 3 uur)', dag: 'dagelijks' };
+  const ELK = { '5min': 'elke 5 min', uur: 'elk uur', zitting: 'bij elke zitting (7 per dag)', dag: 'dagelijks' };
   const k = D.state?.kosten, kostPct = k ? Math.min(1, k.eur / (k.budget || 50)) : 0;
   $('#v-bronnen').innerHTML = `
   <h2 class="pagetitle">Bronnen</h2>
@@ -1104,7 +1105,7 @@ function renderBronnen() {
     <div class="bs-top"><div class="bs-groot"><b style="${tel('groen') ? '' : 'color:var(--mut)'}">${tel('groen')}</b><span>van de ${rijen.length} actief</span></div>
     <div class="bs-chips">${tel('rood') ? `<span class="chip dn">${tel('rood')} werkt niet</span>` : ''}${tel('oranje') ? `<span class="chip" style="color:#B45309">${tel('oranje')} lang stil</span>` : ''}${uit ? `<span class="chip">${uit} niet ingesteld</span>` : ''}${leeg ? `<span class="chip">${leeg} nog niet gebruikt</span>` : ''}</div></div>
     <div class="bs-balk">${rijen.map(r => `<i class="${r.l.kleur}"></i>`).join('')}</div>
-    <p class="mut" style="font-size:12.5px;margin-top:10px">${laatst ? `Laatste contact ${geleden(laatst)}. ` : 'De lampjes gaan aan na de eerste uurcheck. '}Elk uur controleert de app alle bronnen (de nieuwsreflex kijkt daarnaast elke 5 minuten). Elke 3 uur is er een zitting.</p>
+    <p class="mut" style="font-size:12.5px;margin-top:10px">${laatst ? `Laatste contact ${geleden(laatst)}. ` : 'De lampjes gaan aan na de eerste uurcheck. '}Elk uur controleert de app alle bronnen (de nieuwsreflex kijkt daarnaast elke 5 minuten). 7 keer per dag is er een zitting.</p>
   </div></div>
   <div class="grid"><div class="col">
   ${groepen.map(g => `<div class="card"><div class="card-h"><h2>${esc(g)}</h2></div>

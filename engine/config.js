@@ -111,10 +111,12 @@ export const STAKING = { ETH: 0.025, SOL: 0.055, ADA: 0.022, DOT: 0.10, ATOM: 0.
 // Uurcheck: elk uur kijken of er iets gebeurt (kost geen AI). Zo ja: een voorzitting bekijkt de kansen
 // (één goedkope AI-aanroep) en besluit pas daarna of er een echte zitting komt.
 export const ZITTING = {
-  // Vaste zittingen: elke 3 uur (Nederlandse tijd 00, 03, 06, 09, 12, 15, 18 en 21 uur), altijd, zonder voorzitting vooraf.
+  // Vaste zittingen, 7 per dag (Nederlandse tijd), altijd, zonder voorzitting vooraf. Afgestemd op de Amerikaanse
+  // beurs (15:30–22:00): 16 uur (net na de opening en de Amerikaanse cijfers van 14:30), 18 uur (midden) en
+  // 21 uur (laatste uur). 's Nachts en 's ochtends alleen crypto, dus daar minder vaak.
   // De uurchecks daartussen zijn gratis: ze werken koersen en bronnen bij en sparen wat opvalt op voor de volgende zitting.
-  elkeUur: 3,
-  uitgebreid: { radar: 30, nieuws: 20, dagkoersen: 12, wedmarkten: 8, debatDelen: [4, 4, 4, 3] },
+  uren: [0, 5, 10, 13, 16, 18, 21],
+  uitgebreid: { radar: 30, nieuws: 20, dagkoersen: 12, wedmarkten: 8, debatDelen: [4, 4, 3] },
   rustMin: 25,                  // minimaal 25 minuten na de vorige zitting
   bezigMaxMin: 15,              // een zitting die nog 'bezig' is en jonger dan 15 minuten: niets starten (geen dubbele zittingen)
   stilteUur: 12,                // (oud, van de voorzitting) na 12 uur zonder zitting sowieso even rondkijken
@@ -215,16 +217,18 @@ export const BEURS_DICHT = {
   '2027-11-25': 'Thanksgiving', '2027-12-24': 'Kerst',
 };
 export const BEURS_KORT = { '2026-11-27': 'dag na Thanksgiving', '2026-12-24': 'kerstavond', '2027-11-26': 'dag na Thanksgiving' };
-// Openingstijden in UTC; klopt in de winter (zomertijd VS/EU ligt een paar weken anders, dan schuift het een uur)
 // Rentebesluiten van de Amerikaanse centrale bank (Fed), bron: federalreserve.gov (2027 herzien op 12 nov 2026).
 // Datum = de dag van het besluit (20:00 Nederlandse tijd). Oktober 2027 is een overleg zonder besluit.
 export const RENTEBESLUIT = { '2026-12-09': 'Fed', '2027-01-27': 'Fed', '2027-03-17': 'Fed', '2027-04-28': 'Fed', '2027-06-09': 'Fed', '2027-07-28': 'Fed', '2027-09-15': 'Fed', '2027-11-17': 'Fed' };
 
+// Open van 9:30 tot 16:00 New Yorkse tijd (op korte dagen tot 13:00). We rekenen in New Yorkse tijd, zodat de
+// zomertijd vanzelf klopt (de VS en Europa wisselen niet op dezelfde dag). Aan de voorzichtige kant: 5 min voor het slot dicht.
+const NY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' });
 export function beursOpen(d = new Date()) {
-  const dag = d.getUTCDay();
-  if (dag === 0 || dag === 6) return false;
-  const datum = d.toISOString().slice(0, 10);
+  const p = Object.fromEntries(NY.formatToParts(d).map(x => [x.type, x.value]));
+  if (p.weekday === 'Sat' || p.weekday === 'Sun') return false;
+  const datum = `${p.year}-${p.month}-${p.day}`;
   if (BEURS_DICHT[datum]) return false;
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return m >= 14 * 60 + 30 && m <= (BEURS_KORT[datum] ? 17 * 60 + 55 : 20 * 60 + 55);
+  const m = Number(p.hour) * 60 + Number(p.minute);
+  return m >= 9 * 60 + 30 && m <= (BEURS_KORT[datum] ? 12 * 60 + 55 : 15 * 60 + 55);
 }

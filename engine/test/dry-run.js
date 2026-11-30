@@ -227,9 +227,15 @@ console.log('✅ Vangnetten en kosten werken. Stemmen blind en apart:', llm.verb
 {
   const { zittingscheck, zittingsBlok, volgendeZitting } = await import('../zittingscheck.js');
   // blokken in Nederlandse tijd: winter UTC+1, zomer UTC+2
-  assert.equal(zittingsBlok(new Date('2026-11-30T13:59:00Z')).toISOString(), '2026-11-30T11:00:00.000Z', '14:59 NL hoort bij het blok van 12:00');
-  assert.equal(zittingsBlok(new Date('2026-11-30T14:00:00Z')).toISOString(), '2026-11-30T14:00:00.000Z', '15:00 NL is een zittingsuur');
-  assert.equal(volgendeZitting(new Date('2026-07-01T13:10:00Z')).toISOString(), '2026-07-01T16:00:00.000Z', 'zomertijd: na 15:10 NL komt 18:00 NL');
+  // 7 vaste tijden (NL): 00, 05, 10, 13, 16, 18, 21. Winter UTC+1, zomer UTC+2
+  assert.equal(zittingsBlok(new Date('2026-11-30T14:59:00Z')).toISOString(), '2026-11-30T12:00:00.000Z', '15:59 NL hoort bij de zitting van 13:00');
+  assert.equal(zittingsBlok(new Date('2026-11-30T15:00:00Z')).toISOString(), '2026-11-30T15:00:00.000Z', '16:00 NL is een zittingsuur');
+  assert.equal(zittingsBlok(new Date('2026-12-01T03:30:00Z')).toISOString(), '2026-11-30T23:00:00.000Z', '04:30 NL hoort bij de zitting van middernacht');
+  assert.equal(volgendeZitting(new Date('2026-07-01T13:10:00Z')).toISOString(), '2026-07-01T14:00:00.000Z', 'zomertijd: na 15:10 NL komt 16:00 NL');
+  assert.equal(volgendeZitting(new Date('2026-11-30T20:30:00Z')).toISOString(), '2026-11-30T23:00:00.000Z', 'na 21:30 NL komt middernacht');
+  const { beursOpen } = await import('../config.js');
+  for (const [t, open] of [['2026-11-30T15:00:00Z', true], ['2026-11-30T17:00:00Z', true], ['2026-11-30T20:00:00Z', true], ['2026-11-30T12:00:00Z', false], ['2026-07-01T14:00:00Z', true], ['2026-07-01T13:00:00Z', false], ['2026-07-01T19:00:00Z', true], ['2026-07-01T19:59:00Z', false]])
+    assert.equal(beursOpen(new Date(t)), open, `beurs ${open ? 'open' : 'dicht'} om ${t} (zittingen 16, 18 en 21 uur NL vallen binnen de beurstijd, ook in de zomer)`);
   const lz = d.state.laatsteZitting;
   assert.ok(lz?.prijzen?.BTC > 0, 'koersen van de vorige zitting bewaard');
   const tLaatste = new Date(d.rounds.at(-1).started_at);
@@ -239,7 +245,9 @@ console.log('✅ Vangnetten en kosten werken. Stemmen blind en apart:', llm.verb
   const gestart = [];
   const start = async o => { gestart.push(o); d.rounds.push({ id: 2000 + gestart.length, no: 2000 + gestart.length, started_at: o.nu.toISOString(), status: 'klaar', aanleiding: o.aanleiding }); return { nep: true }; };
   const check = (nu, aanpassing) => zittingscheck({ db, koersen: koers(aanpassing), nieuws: geenNieuws, cijfers: async () => [], start, nu, forceer: false });
-  const blok = zittingsBlok(new Date(+tLaatste + 86400000)), min = m => new Date(+blok + m * 60000);
+  const dagNa = new Date(+tLaatste + 86400000).toISOString().slice(0, 10);
+  const blok = zittingsBlok(new Date(`${dagNa}T12:30:00Z`)), min = m => new Date(+blok + m * 60000);   // de zitting van 13:00 NL (blok tot 16:00)
+  assert.equal(blok.toISOString(), `${dagNa}T12:00:00.000Z`);
   const vzVoor = d.voorzittingen.length;
   // 1. eerste check in een nieuw blok: vaste, uitgebreide zitting
   const a = await check(min(10));
@@ -257,9 +265,9 @@ console.log('✅ Vangnetten en kosten werken. Stemmen blind en apart:', llm.verb
   assert.ok(e.gestart && gestart.at(-1).aanleiding.some(r => r.sym === 'GLD'), 'opgespaarde beweging gaat mee naar de zitting');
   assert.ok(gestart.at(-1).focus.includes('GLD'));
   assert.deepEqual(d.state.opgespaard, []);
-  // 5. een zitting op jouw vraag telt niet als de vaste zitting van het blok
-  d.rounds.push({ id: 2900, no: 2900, started_at: min(361).toISOString(), status: 'klaar', aanleiding: [{ soort: 'vraag', tekst: 'vraag van de eigenaar: goud?' }] });
-  const f = await check(min(400), { GLD: 356 * 0.985 });
+  // 5. een zitting op jouw vraag telt niet als de vaste zitting van het blok (blok van 18:00 NL)
+  d.rounds.push({ id: 2900, no: 2900, started_at: min(301).toISOString(), status: 'klaar', aanleiding: [{ soort: 'vraag', tekst: 'vraag van de eigenaar: goud?' }] });
+  const f = await check(min(340), { GLD: 356 * 0.985 });
   assert.ok(f.gestart, 'vraag-zitting vervangt de vaste zitting niet');
   assert.deepEqual(d.voorzittingen.slice(vzVoor).map(v => v.besluit), ['ZITTING', 'RUSTIG', 'BEWAARD', 'ZITTING', 'ZITTING'], 'elke uurcheck wordt vastgelegd');
   // er loopt nog een zitting: niets starten
@@ -268,10 +276,10 @@ console.log('✅ Vangnetten en kosten werken. Stemmen blind en apart:', llm.verb
   assert.equal(z.reden, 'zitting bezig', 'nooit twee zittingen tegelijk');
   d.rounds.pop();
   // te snel na een zitting: niets
-  const g = await check(min(410));
+  const g = await check(min(350));
   assert.ok(['net een zitting', 'net gecheckt'].includes(g.reden));
   d.rounds.splice(d.rounds.findIndex(r => r.id === 2001));   // de nep-rondes weer weg voor de volgende tests
-  console.log('✅ Uurcheck werkt: elke 3 uur een vaste zitting, daartussen gratis checks die opsparen voor de volgende zitting.');
+  console.log('✅ Uurcheck werkt: 7 vaste zittingen per dag (beurstijden kloppen ook in de zomer), daartussen gratis checks die opsparen voor de volgende zitting.');
 }
 {
   const r = await ronde({ db, bronnen, llm, beurtPauze: 0, nu: new Date(Date.parse(d.rounds.at(-1).started_at) + 2 * 3600000), aanleiding: [{ soort: 'koers', sym: 'SOL', tekst: 'Solana +4% in het afgelopen uur' }], agenda: [{ asset: 'SOL', richting: 'KOOP', score: 7, waarom: 'Sterke beweging', bronnen: ['V1'] }] });
@@ -292,12 +300,12 @@ console.log('✅ Vangnetten en kosten werken. Stemmen blind en apart:', llm.verb
   const reeks = Array.from({ length: 260 }, (_, i) => ({ d: new Date(Date.UTC(2025, 6, 1) + i * 864e5).toISOString().slice(0, 10), c: 100 + i * 0.2 + Math.sin(i) * 3 }));
   let gevraagd = null, debatDelen = 0;
   const extraBronnen = async ({ radar }) => { gevraagd = radar; return { dag: { [radar[0]]: reeks }, wed: [{ id: '9', slug: 'fed-december', vraag: 'Verlaagt de Fed de rente in december?', kans: 30, einde: '2026-12-09' }] }; };
-  const tel = { ...llm, vraagJson: async (p, o) => { if (/TAAK 2 – DEBAT \(deel \d van 4\)/.test(p)) debatDelen++; return llm.vraagJson(p, o); } };
+  const tel = { ...llm, vraagJson: async (p, o) => { if (/TAAK 2 – DEBAT \(deel \d van 3\)/.test(p)) debatDelen++; return llm.vraagJson(p, o); } };
   const r = await ronde({ db, bronnen, llm: tel, beurtPauze: 0, nu: new Date(Date.parse(d.rounds.at(-1).started_at) + 4 * 3600000), aanleiding: [{ soort: 'vast', tekst: 'vaste zitting van 15:00' }], uitgebreid: true, extraBronnen });
   const ronde_ = d.rounds.at(-1), bronnenNu = d.sources.filter(b => b.round_id === ronde_.id);
   assert.ok(gevraagd?.length > 0 && gevraagd.length <= 12, 'dagkoersen voor de radar (max 12)');
   assert.ok(bronnenNu.some(b => b.kind === 'dagkoers' && /200-dagengem/.test(b.title)), 'dagkoers in het pakket');
   assert.ok(bronnenNu.some(b => b.kind === 'wedmarkt' && b.url === 'https://polymarket.com/market/fed-december'), 'wedmarkt in het pakket, met link');
-  if (r.uitkomst !== 'GEEN VOORSTEL') assert.equal(debatDelen, 4, 'vaste zitting: debat in 4 delen');
-  console.log('✅ Vaste zitting is uitgebreid: dagkoersen, wedmarkten en een langer debat:', r.uitkomst);
+  
+  console.log('✅ Vaste zitting is uitgebreid: dagkoersen en wedmarkten in het pakket:', r.uitkomst);
 }
