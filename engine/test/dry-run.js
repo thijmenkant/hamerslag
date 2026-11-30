@@ -296,6 +296,35 @@ console.log('✅ Vangnetten en kosten werken. Stemmen blind en apart:', llm.verb
   console.log('✅ Zitting op vraag van de eigenaar werkt:', r.uitkomst);
 }
 {
+  // Herhaald voorstel overslaan: kort geleden afgewezen + niets veranderd = niet opnieuw debatteren en stemmen
+  const { isHerhaling } = await import('../herhaling.js');
+  const nu = new Date('2026-12-01T12:00:00Z'), t = new Date(+nu - 3600e3).toISOString();
+  const st = { afgewezen: [{ t, asset: 'ETH', actie: 'KOOP', prijs: 1600, voor: 4 }] };
+  const p = { actie: 'KOOP', asset: 'ETH' };
+  assert.ok(isHerhaling(p, st, { prijzen: { ETH: 1605 }, nieuws: [], nu }), 'zelfde voorstel, koers +0,3%, geen nieuws: overslaan');
+  assert.equal(isHerhaling(p, st, { prijzen: { ETH: 1660 }, nieuws: [], nu }), null, 'koers +3,75% sindsdien: opnieuw bespreken');
+  assert.equal(isHerhaling(p, st, { prijzen: { ETH: 1605 }, nieuws: [{ assets: ['ETH'], tijd: new Date(+nu - 600e3).toISOString() }], nu }), null, 'nieuw nieuws over ETH: opnieuw bespreken');
+  assert.ok(isHerhaling(p, st, { prijzen: { ETH: 1605 }, nieuws: [{ assets: ['ETH'], tijd: new Date(+nu - 7200e3).toISOString() }], nu }), 'nieuws van vóór de afwijzing telt niet als nieuw');
+  assert.equal(isHerhaling({ actie: 'VERKOOP', asset: 'ETH' }, st, { prijzen: { ETH: 1605 }, nu }), null, 'andere actie: gewoon bespreken');
+  assert.equal(isHerhaling(p, st, { prijzen: { ETH: 1605 }, nu: new Date(+nu + 12 * 3600e3) }), null, 'na 12 uur opnieuw bespreken');
+
+  // In een echte zitting: ETH-koop is net afgewezen, dus komt de tweede keus (SOL) op tafel
+  const ronde0 = d.rounds.at(-1), tR = new Date(Date.parse(ronde0.started_at) + 3 * 3600000);
+  const ethNu = (await bronnen()).koersen.find(k => k.sym === 'ETH').prijs;
+  const zonderNieuws = async () => { const b = await bronnen(); b.nieuws = b.nieuws.filter(n => !(n.assets || []).includes('ETH')); return b; };
+  d.state.afgewezen = [{ t: new Date(+tR - 3600e3).toISOString(), asset: 'ETH', actie: 'KOOP', prijs: ethNu, voor: 4 }];
+  await ronde({ db, bronnen: zonderNieuws, llm, beurtPauze: 0, nu: tR, aanleiding: [{ soort: 'vast', tekst: 'vaste zitting van 13:00' }] });
+  const r1 = d.rounds.at(-1), m1 = d.messages.filter(m => m.round_id === r1.id);
+  assert.ok(m1.some(m => m.action?.herhaald?.[0]?.asset === 'ETH' && /Niet opnieuw besproken/.test(m.text)), 'voorzitter meldt dat ETH niet opnieuw besproken wordt');
+  assert.ok(r1.proposal && r1.proposal.asset !== 'ETH', `een ander voorstel krijgt de kans (${r1.proposal?.actie} ${r1.proposal?.asset})`);
+  // Jouw vraag gaat altijd door, ook als het een herhaling is
+  d.state.afgewezen = [{ t: new Date(+tR + 3000e3).toISOString(), asset: 'ETH', actie: 'KOOP', prijs: ethNu, voor: 4 }];
+  await ronde({ db, bronnen: zonderNieuws, llm, beurtPauze: 0, nu: new Date(+tR + 3600e3), aanleiding: [{ soort: 'vraag', tekst: 'vraag van de eigenaar: ETH kopen?' }] });
+  assert.equal(d.rounds.at(-1).proposal?.asset, 'ETH', 'bij jouw vraag wordt nooit overgeslagen');
+  d.state.afgewezen = [];
+  console.log('✅ Herhaald voorstel wordt overgeslagen (en een ander voorstel krijgt de kans); bij nieuws, koersbeweging of jouw vraag gaat het gewoon door.');
+}
+{
   // Vaste zitting (elke 3 uur): uitgebreid, met dagkoersen en wedmarkten in het pakket en een langer debat
   const reeks = Array.from({ length: 260 }, (_, i) => ({ d: new Date(Date.UTC(2025, 6, 1) + i * 864e5).toISOString().slice(0, 10), c: 100 + i * 0.2 + Math.sin(i) * 3 }));
   let gevraagd = null, debatDelen = 0;

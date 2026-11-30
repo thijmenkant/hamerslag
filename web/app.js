@@ -1100,7 +1100,8 @@ function renderBronnen() {
   ${k ? `<div class="card"><div class="card-h"><h2>AI-kosten deze maand</h2><span class="chip ${kostPct >= 0.7 ? 'dn' : ''}">${kostPct >= 0.7 ? 'spaarstand' : 'normaal'}</span></div>
         <div class="card-b"><div class="kosten"><b>€${nf(k.eur)}</b><span class="mut">van €${k.budget || 50}</span></div>
         <div class="kbar"><i style="width:${kostPct * 100}%;background:${kostPct >= 0.9 ? 'var(--red)' : kostPct >= 0.7 ? 'var(--gold)' : 'var(--iris)'}"></i><s style="left:70%"></s></div>
-        <p class="mut" style="font-size:12px;margin-top:8px">Vanaf €${Math.round((k.budget || 50) * 0.7)} gebruiken de duurste traders een goedkoper AI-model. Bij €${k.budget || 50} pauzeert het parlement tot volgende maand.</p></div></div>` : ''}
+        <p class="mut" style="font-size:12px;margin-top:8px">Vanaf €${Math.round((k.budget || 50) * 0.7)} gebruiken de duurste traders een goedkoper AI-model. Bij €${k.budget || 50} pauzeert het parlement tot volgende maand.</p>
+        ${D.state?.herhaald?.aantal && D.state.herhaald.maand === new Date().toISOString().slice(0, 7) ? `<p class="mut" style="font-size:12px;margin-top:6px">♻ Deze maand ${D.state.herhaald.aantal} keer een herhaald voorstel overgeslagen (kort geleden al afgewezen, niets veranderd): ± €${nf(D.state.herhaald.aantal * 0.045)} bespaard.</p>` : ''}</div></div>` : ''}
   <div class="card bronsamen"><div class="card-b">
     <div class="bs-top"><div class="bs-groot"><b style="${tel('groen') ? '' : 'color:var(--mut)'}">${tel('groen')}</b><span>van de ${rijen.length} actief</span></div>
     <div class="bs-chips">${tel('rood') ? `<span class="chip dn">${tel('rood')} werkt niet</span>` : ''}${tel('oranje') ? `<span class="chip" style="color:#B45309">${tel('oranje')} lang stil</span>` : ''}${uit ? `<span class="chip">${uit} niet ingesteld</span>` : ''}${leeg ? `<span class="chip">${leeg} nog niet gebruikt</span>` : ''}</div></div>

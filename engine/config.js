@@ -134,9 +134,21 @@ export const ZITTING = {
   },
   bezitFactor: 0.6,             // wat we bezitten valt eerder op (60% van de drempel)
   maxBewegers: 8,
-  vangnetMarge: 0.02,           // positie binnen 2% van stop-loss of winstdoel: altijd een zitting
+  vangnetMarge: 0.02,
+  // Herhaald voorstel: is hetzelfde (zelfde asset, zelfde actie) in de afgelopen 12 uur al afgewezen en is er sindsdien
+  // niets veranderd (koers niet flink bewogen, geen nieuw nieuws), dan slaat de zaal het debat en de stemming over.
+  herhalingUren: 12,           // positie binnen 2% van stop-loss of winstdoel: altijd een zitting
   nieuwsBelang: 2,              // nieuw nieuws met minimaal dit belang over iets wat we volgen
 };
+
+// Hoeveel moet iets bewegen om op te vallen? [in een uur, sinds de vorige zitting]
+export function drempelVan(sym) {
+  const a = UNIVERSUM.get(sym) || {};
+  const D = ZITTING.drempel;
+  if (a.soort === 'crypto') return (a.rank ?? 99) <= 10 ? D.cryptoGroot : D.crypto;
+  if (a.soort === 'etf') return D[a.cat === 'crypto' ? 'crypto_etf' : a.cat] || D.index;
+  return D[a.cat] || D.aandeel;
+}
 
 export const RADAR_MAX = 20;    // zoveel assets krijgen de traders per ronde in hun pakket
 

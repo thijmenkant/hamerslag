@@ -9,6 +9,7 @@ import { bewaarIn } from './bronstatus.js';
 import { CONFIG, SYMS, RADAR_MAX, ZITTING, vindAsset, env, MODELLEN, START_MODEL } from './config.js';
 import { fetchDagkoersen, dagIndicatoren, dagRegel } from './dagdata.js';
 import { fetchWedmarkten } from './wedmarkt.js';
+import { isHerhaling, onthoudAfwijzing, telBesparing } from './herhaling.js';
 import { push as pushEcht } from './push.js';
 import { START_TRADERS } from './traders.js';
 import { verzamelBronnen, maakPakket } from './sources.js';
@@ -178,11 +179,25 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     const voorstellen = controleerVoorstellen(await llm.vraagJson(pitchPrompt(ctx + ctxAanleiding, radarVan(pakket)), { maxTokens: 2500 }), actief, pakket);
     voorstellen.forEach(p => telBronnen(p.id, p.bronnen));
     await db.insertMessages(voorstellen.map(p => msg('voorstel', { trader_id: p.id, text: p.uitleg, sources: p.bronnen, action: { actie: p.actie, asset: p.asset, bedrag: p.bedrag, overtuiging: p.overtuiging, geweigerd: p.geweigerd } })));
-    const voorstel = kiesVoorstel(voorstellen, staat, (a, s, _st, _pr, uitPot) => magHandelen(a, s, staat, prijzen, nu, uitPot), prijzen);
+    // Herhaald voorstel? Kort geleden al afgewezen en sindsdien niets veranderd: niet opnieuw debatteren en stemmen.
+    // Een ander voorstel krijgt dan gewoon de kans. Bij een spoedzitting of jouw vraag slaan we nooit over.
+    const herhaald = new Map();
+    const kandidaten = spoed || vraagA ? voorstellen : voorstellen.filter(p => {
+      const h = isHerhaling(p, staat, { prijzen, nieuws: ruw.nieuws, nu });
+      if (h) herhaald.set(`${p.actie}|${p.asset}`, { p, h });
+      return !h;
+    });
+    const voorstel = kiesVoorstel(kandidaten, staat, (a, s, _st, _pr, uitPot) => magHandelen(a, s, staat, prijzen, nu, uitPot), prijzen);
+    if (herhaald.size) {
+      const regels = [...herhaald.values()].map(({ p, h }) => `${actieWoord(p.actie)} ${p.asset} (om ${new Date(h.t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' })} afgewezen${h.voor != null ? ` met ${h.voor} stemmen voor` : ''}; koers sindsdien ${h.beweging >= 0 ? '+' : '−'}${Math.abs(h.beweging * 100).toFixed(1).replace('.', ',')}%, geen nieuw nieuws)`);
+      await db.insertMessages([msg('voorzitter', { trader_id: 'voorzitter', text: `Niet opnieuw besproken, want er is niets veranderd: ${regels.join('; ')}.`, action: { herhaald: [...herhaald.values()].map(({ p, h }) => ({ actie: p.actie, asset: p.asset, afgewezen: h.t })) } })]);
+      log(`herhaald voorstel overgeslagen: ${[...herhaald.keys()].join(', ')}`);
+      if (!voorstel) telBesparing(staat, 1, nu);
+    }
 
     let uitkomst = 'GEEN VOORSTEL', voor = null, trade = null, tradeMelding = null, uitleg = null;
     if (!voorstel) {
-      await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: 'Geen geldig koop- of verkoopvoorstel. Het parlement doet deze ronde niets.' })]);
+      await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: herhaald.size ? 'Geen nieuw voorstel: wat op tafel kwam, is kort geleden al afgewezen en er is sindsdien niets veranderd. Het parlement doet deze ronde niets.' : 'Geen geldig koop- of verkoopvoorstel. Het parlement doet deze ronde niets.', ...(herhaald.size ? { action: { herhaald: true } } : {}) })]);
     } else {
       await db.updateRound(round.id, { phase: 'debat', proposal: voorstel });
       await db.insertMessages([msg('systeem', { text: `Op tafel: ${voorstel.actie} €${voorstel.bedrag} ${voorstel.asset}`, action: voorstel })]);
@@ -283,6 +298,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
         }
       } else {
         uitkomst = 'AFGEWEZEN';
+        onthoudAfwijzing(staat, voorstel, prijzen[voorstel.asset], voor, nu);
         await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Afgewezen: ${voor} van ${actief.length} voor, ${nodig} nodig${voorstel.uitPot ? ' (geld uit de dividendpot)' : ''}.`, action: { uitkomst, voor } })]);
       }
       // 9b. Uitleg in gewone taal: waarom, en wat verwachten we (komt in de app en in de melding)
@@ -325,6 +341,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
 }
 
 const fin = v => (Number.isFinite(v) ? v : null);
+const actieWoord = a => ({ KOOP: 'kopen', VERKOOP: 'verkopen', SHORT: 'short gaan op', DEKKEN: 'short sluiten op' }[a] || String(a).toLowerCase());
 
 // Extra bronnen voor een vaste zitting (gratis, geen sleutel): echte dagkoersen en wedmarkten
 export async function haalExtraBronnen({ radar, nu }) {

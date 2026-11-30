@@ -14,7 +14,7 @@
 // direct via de nieuwsreflex (spoedzitting), en een vraag uit de app start ook meteen een zitting.
 
 import { bezitVan } from './portfolio.js';
-import { CONFIG, ZITTING, SYMS, vindAsset, beursOpen, env } from './config.js';
+import { CONFIG, ZITTING, SYMS, vindAsset, beursOpen, drempelVan, env } from './config.js';
 import { fetchUsdEur, fetchNews, haalKoersen, verwerkNieuws, fetchFearGreed, fetchFmpQuote } from './sources.js';
 import { fetchBedrijfsnieuws, fetchSecMeldingen, fetchCijferkalender, fetchMacro } from './extra.js';
 import { maakVoortgang } from './voortgang.js';
@@ -65,13 +65,6 @@ async function alleKoersen(bezit = []) {
   return k;
 }
 
-function drempelVan(sym) {
-  const a = vindAsset(sym) || {};
-  const D = ZITTING.drempel;
-  if (a.soort === 'crypto') return (a.rank ?? 99) <= 10 ? D.cryptoGroot : D.crypto;
-  if (a.soort === 'etf') return D[a.cat === 'crypto' ? 'crypto_etf' : a.cat] || D.index;
-  return D[a.cat] || D.aandeel;
-}
 
 // ---------- stap 1: uurcheck ----------
 export function zoekAanleiding({ staat, koersen, nieuws, laatste, nu, bekend = new Set(), cijfers = [] }) {
