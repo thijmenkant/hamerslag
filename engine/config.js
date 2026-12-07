@@ -7,7 +7,8 @@ export const env = (k, d = undefined) => (process.env[k] === undefined || proces
 export const CONFIG = {
   model: env('CLAUDE_MODEL', 'claude-haiku-5-5'),   // voorstellen, debat en controle (snel en goedkoop)
   budgetEur: Number(env('BUDGET_EUR', 50)),          // harde stop per maand voor de AI-kosten
-  spaarstandVanaf: 0.7,                              // vanaf 70% van het budget stemmen Opus-traders met Sonnet
+  spaarstandVanaf: 0.7,                              // vanaf 70% van het budget stemmen ook de Sonnet-traders met Haiku
+  effort: env('AI_EFFORT', 'low'),                   // hoe lang de modellen eerst nadenken (betaald als output): low = kort en goedkoop
   startKapitaal: 1000,          // euro nepgeld
   kosten: 0.0025,               // 0,25% transactiekosten (zoals een exchange)
   spread: 0.001,                // +0,1% spread: je koopt net duurder en verkoopt net goedkoper
@@ -49,7 +50,8 @@ export const MODELLEN = {
 export const prijsVan = id => Object.values(MODELLEN).find(m => m.id === id) || MODELLEN.opus; // onbekend: reken voorzichtig
 // Verdeling 4/4/2 over drie modellen: de zwaarste denkers krijgen het sterkste model.
 // Fable staat erbij voor later, maar is twee keer zo duur als Opus en wordt nu niet gebruikt.
-export const START_MODEL = { noor: 'opus', joost: 'opus', mark: 'sonnet', daan: 'sonnet', lisa: 'sonnet', femke: 'sonnet', sven: 'haiku', yara: 'haiku', ruben: 'haiku', sanne: 'haiku' };
+// Opus is gestopt om kosten te sparen (2× zo duur als Sonnet; Haiku-traders scoorden niet slechter). Oude opus-traders stemmen met Sonnet.
+export const START_MODEL = { noor: 'sonnet', joost: 'sonnet', mark: 'sonnet', daan: 'sonnet', lisa: 'sonnet', femke: 'sonnet', sven: 'haiku', yara: 'haiku', ruben: 'haiku', sanne: 'haiku' };
 
 export const ASSETS = [
   { sym: 'BTC',  naam: 'Bitcoin',   soort: 'crypto',  cg: 'bitcoin', rank: 1 },

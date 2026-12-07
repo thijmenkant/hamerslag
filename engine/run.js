@@ -202,12 +202,12 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       await db.updateRound(round.id, { phase: 'debat', proposal: voorstel });
       await db.insertMessages([msg('systeem', { text: `Op tafel: ${voorstel.actie} €${voorstel.bedrag} ${voorstel.asset}`, action: voorstel })]);
 
-      // 7. Debat in delen: de traders (Haiku) en Voorzitter Eva (Sonnet, eigen aanroep) reageren echt op elkaar.
+      // 7. Debat in delen: de traders (Haiku) en Voorzitter Eva (Haiku, eigen aanroep) reageren echt op elkaar.
       //    Eva opent → traders → Eva grijpt in → traders → Eva grijpt in → traders → Eva sluit af.
       //    Elk deel gaat eerst door de bronnencheck en komt dan live in de zaal.
       const vastDebat = debatVast(ctx + ctxAanleiding, voorstellen, voorstel, actief);
       const toegestaan = [context({ traders: actief, pakket: [], staat, prijzen, recent: [] }), ...voorstellen.map(p => p.bedrag), voorstel.bedrag];
-      const evaModel = spaarstand ? MODELLEN.haiku.id : MODELLEN.sonnet.id;
+      const evaModel = MODELLEN.haiku.id;   // Eva leidt alleen het debat; Haiku kan dat prima en is 20× goedkoper dan Sonnet
       const goedeBeurten = [];                       // alles wat in de zaal gezegd is (zonder geschrapte bijdragen)
       const PER_DEEL = uitgebreid ? U.debatDelen : [4, 4, 3], DELEN = PER_DEEL.length, MAX_BEURTEN = PER_DEEL.reduce((a, b) => a + b, 0);
       let traderBeurten = 0, geweigerd = 0, geschrapt = 0;
@@ -267,8 +267,8 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       const subset = pakket.filter(x => genoemd.has(x.id) || (x.kind === 'koers' && x.data.sym === voorstel.asset));
       const ctxStem = context({ traders: actief, pakket: subset, staat, prijzen, recent: [] });
       const vast = stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, { name: '', role: '', style: '' }).split('TAAK 3')[0];
-      // Elke trader stemt met zijn eigen model (4 verschillende breinen). In de spaarstand worden Opus en Fable Sonnet.
-      const modelVan = t => { let k = t.model || START_MODEL[t.id] || 'haiku'; if (spaarstand && (k === 'opus' || k === 'fable')) k = 'sonnet'; return k; };
+      // Elke trader stemt met zijn eigen model. Opus en Fable stemmen met Sonnet (kosten); in de spaarstand stemt Sonnet met Haiku.
+      const modelVan = t => { let k = t.model || START_MODEL[t.id] || 'haiku'; if (k === 'opus' || k === 'fable') k = 'sonnet'; if (spaarstand && k === 'sonnet') k = 'haiku'; return k; };
       const losse = await Promise.all(actief.map(t => llm.vraagJson(stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, t).slice(vast.length), { maxTokens: 700, vastDeel: vast, model: MODELLEN[modelVan(t)].id })
         .then(r => ({ ...r, id: t.id })).catch(e => { log(`⚠ stem ${t.id} (${modelVan(t)}) mislukt: ${e.message}`); return { id: t.id }; })));
       const stemmen = controleerStemmen({ stemmen: losse }, actief, pakket);

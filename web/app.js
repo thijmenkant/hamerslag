@@ -20,9 +20,9 @@ const COIN = { BTC: ['#FFF1DC', '#B45309'], ETH: ['#EEF0FF', '#4338CA'], SOL: ['
 export const VOORZITTER = { id: 'voorzitter', name: 'Voorzitter Eva', role: 'Voorzitter', look: { bg: '#EEF2FF', skin: '#EBC2A2', hair: '#4B3428', shirt: '#1E1B4B', tie: '#B8862B', look: 'bob', glasses: true, beard: false, kleur: '#818CF8' } };
 
 // Met welk AI-model elke trader stemt (live staat dit in de database)
-const MODEL_VAN = { noor: 'opus', joost: 'opus', mark: 'sonnet', daan: 'sonnet', lisa: 'sonnet', femke: 'sonnet', sven: 'haiku', yara: 'haiku', ruben: 'haiku', sanne: 'haiku' };
+const MODEL_VAN = { noor: 'sonnet', joost: 'sonnet', mark: 'sonnet', daan: 'sonnet', lisa: 'sonnet', femke: 'sonnet', sven: 'haiku', yara: 'haiku', ruben: 'haiku', sanne: 'haiku' };
 const MODEL_NAAM = { haiku: 'Haiku 5.5', sonnet: 'Sonnet 5.5', opus: 'Opus 5.5', fable: 'Fable 5.2' };
-const modelVan = t => t.model || MODEL_VAN[t.id] || 'haiku';
+const modelVan = t => { const k = t.model || MODEL_VAN[t.id] || 'haiku'; return k === 'opus' || k === 'fable' ? 'sonnet' : k; };   // Opus is gestopt (kosten)
 
 // Gezondheid: draait het parlement nog? (rood als de laatste ronde te lang geleden is of mislukte)
 function gezondheid() {

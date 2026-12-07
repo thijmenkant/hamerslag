@@ -119,7 +119,7 @@ GitHub → **Actions** → **Hamerslag uurcheck** → **Run workflow**. Dat star
 
 ### De eerste week
 
-- Op Home zie je de AI-kosten van deze maand. Vanaf €35 gaat de spaarstand aan (Opus stemt met Sonnet, Eva met Haiku), bij €50 pauzeert het parlement tot de 1e van de volgende maand. Kijk af en toe in Anthropic → **Usage**: de meter in de app is een schatting.
+- Op Home zie je de AI-kosten van deze maand. Vanaf €35 gaat de spaarstand aan (dan stemmen ook de Sonnet-traders met Haiku), bij €50 pauzeert het parlement tot de 1e van de volgende maand. Kijk af en toe in Anthropic → **Usage**: de meter in de app is een schatting.
 - Staat het parlement stil (laatste uurcheck meer dan 2,5 uur geleden) of mislukt een zitting, dan zie je bovenaan Home een rode balk én krijg je een pushmelding.
 - In GitHub → **Actions** zie je elke uurcheck. Rood betekent een fout; klik erop voor de reden.
 - Geschatte kosten volgens de simulatie: **± €5–10 per maand**, afhankelijk van hoe druk de markt is.
@@ -128,9 +128,9 @@ GitHub → **Actions** → **Hamerslag uurcheck** → **Run workflow**. Dat star
 
 ## Het debat
 
-Het debat bestaat uit delen, met Voorzitter Eva in haar eigen AI-aanroep (Sonnet 5.5):
+Het debat bestaat uit delen, met Voorzitter Eva in haar eigen AI-aanroep (Haiku 5.5, om kosten te sparen):
 Eva opent → 4 beurten van de traders → Eva grijpt in → 4 beurten → Eva grijpt in → 3 beurten → Eva sluit af.
-Eva reageert daardoor echt op wat de traders zeggen: ze vraagt om een bron, kapt herhaling af of geeft het woord aan iemand die nog niet sprak. De traders reageren weer op haar. Elk deel gaat eerst door de bronnencheck en komt dan live in de zaal. In de spaarstand praat Eva met Haiku. Extra kosten: geschat €1,50–2 per maand.
+Eva reageert daardoor echt op wat de traders zeggen: ze vraagt om een bron, kapt herhaling af of geeft het woord aan iemand die nog niet sprak. De traders reageren weer op haar. Elk deel gaat eerst door de bronnencheck en komt dan live in de zaal. Extra kosten: een paar cent per maand.
 
 ## Wanneer is er een zitting?
 
@@ -218,15 +218,14 @@ Eerst een maand oefenen met nepgeld. Daarna zoeken we grondig uit hoe het live k
 
 ## Instellingen
 
-Alles staat in `engine/config.js`: startkapitaal, kosten, 25%-regel, 6 stemmen, hoe oud nieuws mag zijn, en de regels voor de maandelijkse wissel. Voorstellen, debat en bronnencontrole draaien op `claude-haiku-5-5` (variabele `CLAUDE_MODEL`). Bij het geheim stemmen gebruikt elke trader zijn eigen model, verdeeld 4/4/2:
+Alles staat in `engine/config.js`: startkapitaal, kosten, 25%-regel, 6 stemmen, hoe oud nieuws mag zijn, en de regels voor de maandelijkse wissel. Voorstellen, debat en bronnencontrole draaien op `claude-haiku-5-5` (variabele `CLAUDE_MODEL`). Bij het geheim stemmen gebruikt elke trader zijn eigen model, verdeeld 6/4:
 
 | Model | Traders |
 |---|---|
-| Opus 5.5 | Noor, Joost |
-| Sonnet 5.5 | Mark, Daan, Lisa, Femke |
+| Sonnet 5.5 | Noor, Joost, Mark, Daan, Lisa, Femke |
 | Haiku 5.5 | Sven, Yara, Ruben, Sanne |
 
-Zo kun je na een maand meten welk brein het beste stemt. Een nieuwe trader na de maandwissel neemt het model over van wie vertrekt. Geschatte kosten: €15–20 per maand (de weeksimulatie: 7 vaste zittingen per dag zijn ± 20% goedkoper dan de oude opzet met een voorzitting elk uur, en 2 uur zou ± 35% duurder zijn).
+Zo kun je na een maand meten welk brein het beste stemt. Een nieuwe trader na de maandwissel neemt het model over van wie vertrekt. Opus 5.5 is gestopt: twee keer zo duur als Sonnet, en de Haiku-traders scoorden niet slechter. Alle modellen denken kort na (`AI_EFFORT`, standaard `low`): dat denkwerk wordt als output betaald en was een groot deel van de rekening. Alleen de dagvoorspelling denkt wat langer (`medium`). (De weeksimulatie: 7 vaste zittingen per dag zijn ± 10% goedkoper dan om de 3 uur en ± 16% goedkoper dan de oude opzet met een voorzitting elk uur.)
 
 **Vaker of minder vaak debatteren:** pas in `engine/config.js` bij `ZITTING` de lijst `uren` aan (en dezelfde lijst `ZITTING_UREN` in `web/app.js`). Elke zitting die tot een stemming komt kost ± 4 à 5 cent; de uurcheck blijft elk uur draaien en is gratis.
 

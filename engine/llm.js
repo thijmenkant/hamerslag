@@ -5,10 +5,12 @@ import { CONFIG, env, prijsVan } from './config.js';
 
 export let verbruik = { input: 0, output: 0, calls: 0, usd: 0 };
 
-export async function vraagJson(prompt, { maxTokens = 2500, temperature = 0.8, vastDeel = null, model = CONFIG.model } = {}) {
+// effort: hoe lang het model eerst 'nadenkt'. Dat denkwerk zie je niet, maar je betaalt het wel als output.
+// Zonder deze instelling denkt Sonnet 5.5 op stand 'high': dat was een groot deel van de kosten.
+export async function vraagJson(prompt, { maxTokens = 2500, temperature = 0.8, vastDeel = null, model = CONFIG.model, effort = CONFIG.effort } = {}) {
   const key = env('ANTHROPIC_API_KEY');
   if (!key) throw new Error('ANTHROPIC_API_KEY ontbreekt');
-  let laatsteFout, herstel = null, tokens = maxTokens;
+  let laatsteFout, herstel = null, tokens = maxTokens, metEffort = !!effort;
   for (let poging = 1; poging <= 3; poging++) {
     try {
       const gebruiker = vastDeel ? [{ type: 'text', text: vastDeel, cache_control: { type: 'ephemeral' } }, { type: 'text', text: prompt }] : prompt;
@@ -21,6 +23,7 @@ export async function vraagJson(prompt, { maxTokens = 2500, temperature = 0.8, v
         headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
         body: JSON.stringify({
           model, max_tokens: tokens,   // geen temperature: de 5.5-modellen weigeren die instelling
+          ...(metEffort ? { output_config: { effort } } : {}),
           system: 'Je bent de regie van een simulatie: 10 AI-traders debatteren over een papieren beleggingsportefeuille met nepgeld. Je antwoordt altijd met precies één geldig JSON-object en niets anders. Gebruik binnen tekst geen dubbele aanhalingstekens (gebruik enkele).',
           // vastDeel = het gedeelde begin (bronnenpakket + debat). Met prompt caching betaal je dat bij herhaling maar 10%.
           messages: berichten,
@@ -28,7 +31,11 @@ export async function vraagJson(prompt, { maxTokens = 2500, temperature = 0.8, v
         signal: AbortSignal.timeout(120000),
       });
       const j = await r.json();
-      if (!r.ok) { const e = new Error(`Claude API ${r.status}: ${j?.error?.message || 'onbekende fout'}`); e.api = true; throw e; }
+      if (!r.ok) {
+        // vangnet: weigert de API de denk-instelling (ander model?), dan zonder opnieuw in plaats van de ronde te verliezen
+        if (r.status === 400 && metEffort && /effort|output_config/i.test(j?.error?.message || '')) { metEffort = false; poging--; continue; }
+        const e = new Error(`Claude API ${r.status}: ${j?.error?.message || 'onbekende fout'}`); e.api = true; throw e;
+      }
       const u = j.usage || {}, p = prijsVan(model);
       verbruik.calls++; verbruik.input += u.input_tokens || 0; verbruik.output += u.output_tokens || 0;
       verbruik.usd += ((u.input_tokens || 0) * p.in + (u.output_tokens || 0) * p.uit + (u.cache_creation_input_tokens || 0) * p.schrijf + (u.cache_read_input_tokens || 0) * p.lees) / 1e6;

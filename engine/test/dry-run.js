@@ -102,7 +102,7 @@ assert.equal(femke.action.geweigerd, true, 'verzonnen bron B99 wordt geweigerd')
 const alles = d.messages.filter(m => m.phase === 'debat');
 const vz = alles.filter(m => m.trader_id === 'voorzitter');
 assert.equal(vz.length, 4, 'Eva opent, grijpt 2 keer in en sluit af, elk in een eigen aanroep');
-assert.ok(evaModellen.length >= 4 && evaModellen.every(m => m === 'claude-sonnet-5-5'), 'Eva praat met Sonnet 5.5');
+assert.ok(evaModellen.length >= 4 && evaModellen.every(m => m === 'claude-haiku-5-5'), 'Eva praat met Haiku 5.5 (kosten)');
 assert.ok(d.messages.find(m => m.trader_id === 'voorzitter' && m.phase === 'debat').action.woord.includes('ruben'), 'Eva geeft het woord');
 assert.equal(alles[0].trader_id, 'voorzitter', 'voorzitter opent');
 assert.equal(alles.at(-1).trader_id, 'voorzitter', 'voorzitter sluit af');
@@ -112,7 +112,7 @@ const debat = alles.filter(m => m.trader_id !== 'voorzitter');
 const geschrapt = d.messages.filter(m => m.action?.geschrapt);
 assert.deepEqual(geschrapt.map(m => m.action.geschrapt).sort(), ['femke', 'lisa'], 'verzonnen cijfer (Lisa) en verkeerde bronweergave (Femke) geschrapt');
 assert.ok(geschrapt.find(m => m.action.geschrapt === 'lisa').text.includes('23%'), 'voorzitter noemt het foute cijfer');
-assert.equal(modellen.noor, 'claude-opus-5-5'); assert.equal(modellen.mark, 'claude-sonnet-5-5');
+assert.equal(modellen.noor, 'claude-sonnet-5-5', 'Opus is gestopt: Noor stemt met Sonnet'); assert.equal(modellen.mark, 'claude-sonnet-5-5');
 assert.equal(modellen.lisa, 'claude-sonnet-5-5'); assert.equal(modellen.sven, 'claude-haiku-5-5');
 assert.ok(d.state.kosten.eur > 0 && d.state.kosten.maand, 'kosten bijgehouden');
 assert.equal(debat.length, 5, 'alleen debatbeurten met geldige bron, geen dubbele spreker');
@@ -138,11 +138,11 @@ assert.equal(ruben.goed, 1, 'Ruben stemde voor en ETH steeg');
 assert.equal(mark.fout, 1, 'Mark stemde tegen en ETH steeg');
 console.log('Resultaat ronde 2:', r2);
 
-// Budget: boven 70% stemt Opus met Sonnet, boven €50 stopt alles en komt er een melding
+// Budget: boven 70% stemt Sonnet met Haiku, boven €50 stopt alles en komt er een melding
 d.state.kosten.eur = 40; const spaarNu = new Date(later.getTime() + 3600000);
 for (const k in modellen) delete modellen[k];
 await ronde({ db, bronnen, llm, beurtPauze: 0, nu: spaarNu });
-assert.equal(modellen.noor, 'claude-sonnet-5-5', 'spaarstand: Opus wordt Sonnet');
+assert.equal(modellen.noor, 'claude-haiku-5-5', 'spaarstand: Sonnet wordt Haiku'); assert.equal(modellen.sven, 'claude-haiku-5-5');
 const meldingen = [];
 d.state.kosten.eur = 51;
 const rb = await ronde({ db, bronnen, llm, beurtPauze: 0, nu: new Date(spaarNu.getTime() + 3600000), push: async m => meldingen.push(m) });

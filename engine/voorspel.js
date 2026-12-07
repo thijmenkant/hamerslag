@@ -172,7 +172,7 @@ export async function dagvoorspelling({ db, llm, nu = new Date(), forceer = fals
 
   const usdStart = llm.verbruik?.usd || 0;
   const lessen = await veilig(() => db.nagekekenVoorspellingen ? db.nagekekenVoorspellingen(new Date(nu - 14 * 864e5).toISOString()) : [], []);
-  const j = await llm.vraagJson(voorspelPrompt({ nu, markt, koppen: koppen.slice(0, 40), agenda: agendaIn, macro, angst, lessen: lessen.slice(0, 15), dag, wedmarkten }), { maxTokens: 5000, model: VOORSPEL_MODEL });
+  const j = await llm.vraagJson(voorspelPrompt({ nu, markt, koppen: koppen.slice(0, 40), agenda: agendaIn, macro, angst, lessen: lessen.slice(0, 15), dag, wedmarkten }), { maxTokens: 5000, model: VOORSPEL_MODEL, effort: 'medium' });
   const tickers = new Set(markt.map(m => m.symbol)), lijstT = x => (Array.isArray(x) ? x : []).map(String).filter(t => tickers.has(t)).slice(0, 4);
   const themas = (Array.isArray(j.themas) ? j.themas : []).filter(x => x?.onderwerp).slice(0, 4).map(x => ({
     onderwerp: String(x.onderwerp).slice(0, 80), effect: String(x.effect || '').slice(0, 240),
