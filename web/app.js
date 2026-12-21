@@ -301,8 +301,10 @@ async function verversMeldingen() {
 }
 
 // ---------- ECHT GELD: het parlement belegt je Bitvavo-geld (elke order pas na jouw tik) ----------
-// Aan als in je profiel 'Uitvoeren' en 'Het parlement belegt mijn echte geld' aan staan en Bitvavo gekoppeld is.
-const echtAan = () => !!(A?.profiel?.uitvoeren && A?.profiel?.parlement && A?.bezit?.bitvavo?.ok);
+// Zichtbaar zodra Bitvavo gekoppeld is. De kern (BTC/ETH) loopt via 'Uitvoeren'; het parlement oefent met nepgeld
+// en stuurt aangenomen voorstellen als 'wil je dit ook?' naar jou als dat in je profiel aan staat.
+const echtAan = () => !!A?.bezit?.bitvavo?.ok;
+const tabVan = () => (location.hash || '#home').slice(1);
 const KERN = { BTC: 0.35, ETH: 0.20 };
 function echtStand() {
   const b = A.bezit, pos = (b.posities || []).filter(p => p.waar === 'Bitvavo').sort((x, y) => (y.waarde || 0) - (x.waarde || 0));
@@ -319,13 +321,6 @@ const openVoorstellen = () => (A?.opdrachten || []).filter(o => o.status === 'vo
 const wachtKaart = (open = openVoorstellen()) => { return open.length ? `<div class="card echt-wacht"><div class="card-h"><h2>Wacht op jou <span class="pill">${open.length}</span></h2><span class="mut" style="font-size:12px">pas na jouw tik koopt Hamerslag</span></div><div class="card-b">${open.map(opdrachtBlok).join('')}</div></div>` : ''; };
 const noodremBalk = s => s.noodrem ? `<div class="alarm rood"><b>Noodrem staat aan</b><span>Je geld staat meer dan 15% onder je inleg. Het parlement koopt niets tot het boven −10% herstelt. Verkopen en advies vragen kan wel.</span></div>` : '';
 const tovNiets = s => s.bench != null ? `<span title="Wat je had gehad als je op dag 1 65% Bitcoin en 35% Ethereum had gekocht en niets meer had gedaan"><b class="${s.waarde - s.bench >= 0 ? 'up' : 'dn'}">${s.waarde - s.bench >= 0 ? '+' : '−'}${eur(Math.abs(s.waarde - s.bench), 0)}</b> t.o.v. niets doen</span>` : '';
-function echtKaart() {
-  const s = echtStand(), [heel, cent] = nf(s.waarde).split(',');
-  return `${noodremBalk(s)}<div class="card pfk"><div class="card-b"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="eyebrow">Portefeuille · echt geld</span>${s.r != null ? `<span class="chip ${s.r >= 0 ? 'up' : 'dn'}">${s.r >= 0 ? '▲' : '▼'} ${eur(s.waarde - s.inleg)} · ${pct(s.r)}</span>` : ''}</div>
-    <div class="money sm"><span class="cur">€</span><span class="big">${heel}</span><span class="cents">,${cent}</span></div>
-    <canvas id="heroChart" aria-label="Verloop van je echte geld"></canvas>
-    <div class="pfk-st"><span><b>${eur(s.eurVrij, 0)}</b> euro</span><span><b>${eur(s.waarde - s.eurVrij, 0)}</b> belegd</span>${tovNiets(s)}<a href="#portefeuille">Details →</a></div></div></div>`;
-}
 function tekenEchtLijn(c, opties) {
   const s = echtStand(), pts = echtSnaps();
   lijn(c, [
@@ -333,20 +328,24 @@ function tekenEchtLijn(c, opties) {
     { data: pts.map(x => Number(x.value)).concat(s.waarde), color: '#F25600', w: 2.4, fill: 'rgba(242,86,0,.12)' },
   ], opties);
 }
-function renderEchtPortefeuille() {
-  const s = echtStand(), [heel, cent] = nf(s.waarde).split(','), tot = s.waarde || 1;
+function echtDelen(s) {
   const waardeVan = sym => s.pos.find(p => p.sym === sym)?.waarde || 0;
   const actief = s.pos.filter(p => !KERN[p.sym]).reduce((a, p) => a + (p.waarde || 0), 0);
-  const delen = [
+  return [
     { naam: 'Bitcoin', sub: 'kern', val: waardeVan('BTC'), doel: KERN.BTC, kleur: '#F25600', tekst: 'doel 35%' },
     { naam: 'Ethereum', sub: 'kern', val: waardeVan('ETH'), doel: KERN.ETH, kleur: '#0891B2', tekst: 'doel 20%' },
-    { naam: 'Actief deel', sub: 'het parlement', val: actief, doel: 0.30, kleur: '#059669', tekst: 'max 30%' },
+    { naam: 'Actief deel', sub: 'jouw ja op voorstellen', val: actief, doel: 0.30, kleur: '#059669', tekst: 'max 30%' },
     { naam: 'Euro', sub: 'buffer', val: s.eurVrij, doel: 0.10, kleur: '#94A3B8', tekst: 'min 10%' },
   ];
+}
+const verdelingHtml = (s, kort = false) => { const tot = s.waarde || 1; return echtDelen(s).map(d => { const a = d.val / tot; const af = d.sub === 'kern' ? Math.abs(a - d.doel) >= 0.05 : d.naam === 'Euro' ? a < d.doel : a > d.doel; return `<div class="ev-rij"><div class="ev-kop"><b>${d.naam}${kort ? '' : ` <em>${d.sub}</em>`}</b><span>${kort ? '' : `${eur(d.val, 0)} · `}<b class="${af ? 'dn' : ''}">${Math.round(a * 100)}%</b> <em>${d.tekst}</em></span></div><div class="ev-bar"><i style="width:${Math.min(100, a * 100)}%;background:${d.kleur}"></i><u style="left:${d.doel * 100}%"></u></div></div>`; }).join(''); };
+function renderEchtPortefeuille() {
+  if (!echtAan()) { $('#v-echt').innerHTML = `<h2 class="pagetitle">Echt geld</h2><div class="card"><div class="card-b"><p>Nog geen Bitvavo gekoppeld. Ga naar <a href="#advies">Mijn advies</a> en vul je profiel in; de sleutel zet je zelf in GitHub (BITVAVO_KEY en BITVAVO_SECRET).</p></div></div>`; return; }
+  const s = echtStand(), [heel, cent] = nf(s.waarde).split(',');
   const stopVan = sym => (A.opdrachten || []).find(o => o.asset === sym && o.status === 'uitgevoerd' && o.resultaat?.stopOrder?.status === 'open');
   const historie = (A.opdrachten || []).filter(o => ['uitgevoerd', 'mislukt', 'onzeker', 'geblokkeerd'].includes(o.status)).slice(0, 15);
-  $('#v-portefeuille').innerHTML = `
-  <h2 class="pagetitle">Portefeuille</h2>
+  $('#v-echt').innerHTML = `
+  <h2 class="pagetitle">Echt geld <span class="mut" style="font-size:14px;font-weight:600">· Bitvavo</span></h2>
   ${noodremBalk(s)}
   ${wachtKaart()}
   <div class="grid">
@@ -360,12 +359,11 @@ function renderEchtPortefeuille() {
         ${s.sinds ? `<p class="mut adv-klein" style="margin:8px 0 0">Gemeten sinds ${dag(s.sinds)}. Stortingen tellen bij allebei mee.</p>` : ''}
       </div>
       <div class="card"><div class="card-h"><h2>Verdeling volgens plan</h2><span class="mut" style="font-size:12px">streepje = doel</span></div>
-        <div class="card-b">${delen.map(d => { const a = d.val / tot; const af = d.sub === 'kern' ? Math.abs(a - d.doel) >= 0.05 : d.naam === 'Euro' ? a < d.doel : a > d.doel; return `<div class="ev-rij"><div class="ev-kop"><b>${d.naam} <em>${d.sub}</em></b><span>${eur(d.val, 0)} · <b class="${af ? 'dn' : ''}">${Math.round(a * 100)}%</b> <em>${d.tekst}</em></span></div><div class="ev-bar"><i style="width:${Math.min(100, a * 100)}%;background:${d.kleur}"></i><u style="left:${d.doel * 100}%"></u></div></div>`; }).join('')}
+        <div class="card-b">${verdelingHtml(s)}
         <p class="mut adv-klein" style="margin:10px 0 0">De kern wordt één keer per maand bijgesteld als hij 5 procentpunt of meer afwijkt. Ook dat komt eerst bij jou langs.</p></div></div>
       <div class="card"><div class="card-h"><h2>Het plan</h2></div><div class="card-b adv-uitleg"><ul>
         <li><b>Kern</b>: 35% Bitcoin, 20% Ethereum. Blijft staan, alleen bijstellen.</li>
-        <li><b>Actief deel</b> (max 30%): de traders debatteren. Een voorstel mag pas in stemming met minstens 2 van 5 signalen (trend, RSI, nieuws, angstmeter, dagvoorspelling).</li>
-        <li><b>Stemmen</b>: 6 van 10 voor. 7 van 10 boven €200 of buiten de top 10.</li>
+        <li><b>Actief deel</b> (max 30%): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Ook je eigen adviezen kunnen hier landen.</li>
         <li><b>Grenzen</b>: andere munten max 10% per stuk, max 4 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50 per trade.</li>
         <li><b>Stop-loss en doel</b> bij elke aankoop. De stop-loss staat echt op Bitvavo.</li>
         <li><b>Noodrem</b> bij −15% op je inleg: niets meer kopen tot boven −10%.</li>
@@ -400,15 +398,6 @@ function vraagKaart() {
     ${open.map(v => `<div class="vr-open"><span class="dot ${v.status === 'gestart' ? 'red' : ''}"></span><b>${esc(v.vraag)}</b><span class="mut">${esc(v.status === 'wacht' && v.reden ? v.reden : STATUS[v.status])}</span></div>`).join('')}
     <div class="vr-voet mut" id="vraagMelding">${over ? `Nog ${over} eigen zitting${over === 1 ? '' : 'en'} vandaag` : 'Je eigen zittingen voor vandaag zijn op'}</div>
   </div></div>`;
-}
-function pfKaart() {
-  const v = waarde(), b = benchWaarde(), r = v / 1000 - 1, br = b / 1000 - 1;
-  const [heel, cent] = nf(v).split(',');
-  const cash = D.state?.cash ?? 0;
-  return `<div class="card pfk"><div class="card-b"><div style="display:flex;justify-content:space-between;align-items:center"><span class="eyebrow">Portefeuille · nepgeld</span><span class="chip ${r >= 0 ? 'up' : 'dn'}">${r >= 0 ? '▲' : '▼'} ${eur(v - 1000)} · ${pct(r)}</span></div>
-    <div class="money sm"><span class="cur">€</span><span class="big">${heel}</span><span class="cents">,${cent}</span></div>
-    <canvas id="heroChart" aria-label="Verloop van de portefeuille"></canvas>
-    <div class="pfk-st"><span><b>${eur(cash)}</b> vrij</span><span><b>${eur(v - cash)}</b> belegd</span><span title="Wat je had gehad als je niets had gedaan"><b class="${r - br >= 0 ? 'up' : 'dn'}">${(r - br >= 0 ? '+' : '') + pct(r - br).replace('+', '')}</b> t.o.v. laten liggen</span><a href="#portefeuille">Details →</a></div></div></div>`;
 }
 function tegelsKaart(r, vz) {
   const bezig = isBezig(); if (bezig && D.round) r = D.round;
@@ -526,41 +515,83 @@ function tijdlijnKaart() {
 }
 const tekenTijdlijn = () => { const el = $('#tijdlijn'); if (el) el.innerHTML = tijdlijnKaart(); };
 
+// Optie B: bovenaan echt en nepgeld naast elkaar, dan wat op jou wacht, dan echt geld, dan de proef.
+function vergelijkTegels() {
+  const nepV = waarde(), nepR = nepV / 1000 - 1, nepB = benchWaarde() / 1000 - 1;
+  const nepLijn = (D.snapshots || []).map(x => Number(x.value)).concat(nepV);
+  let echt = `<a class="vt vt-echt" href="#advies"><span class="eyebrow">Echt geld</span><b>–</b><span class="vt-m">Koppel Bitvavo in Mijn advies</span></a>`;
+  if (echtAan()) {
+    const s = echtStand(), br = s.bench != null && s.inleg ? s.bench / s.inleg - 1 : null;
+    echt = `<a class="vt vt-echt" href="#echt"><span class="eyebrow">Echt geld</span><b>${eur(s.waarde, 0)}</b>${s.r != null ? `<span class="vt-r ${s.r >= 0 ? 'up' : 'dn'}">${s.r >= 0 ? '▲' : '▼'} ${pct(s.r)}</span>` : ''}<span class="vt-m">${br != null ? `niets doen: ${pct(br)}` : 'op Bitvavo'}</span>${spark(echtSnaps().map(x => Number(x.value)).concat(s.waarde), 140, 34)}</a>`;
+  }
+  return `<div class="vt-rij">${echt}<a class="vt" href="#parlement"><span class="eyebrow">Nepgeld · proef</span><b>${eur(nepV, 0)}</b><span class="vt-r ${nepR >= 0 ? 'up' : 'dn'}">${nepR >= 0 ? '▲' : '▼'} ${pct(nepR)}</span><span class="vt-m">laten liggen: ${pct(nepB)}</span>${spark(nepLijn, 140, 34)}</a></div>
+  <p class="vt-uitleg">Links je echte geld op Bitvavo, rechts de proef van het parlement met €1.000 nepgeld. Allebei tegen hun eigen maatstaf.</p>`;
+}
+function echtKortKaart() {
+  const s = echtStand();
+  return `${noodremBalk(s)}<div class="card"><div class="card-h"><h2>Echt geld</h2><a href="#echt" style="font-size:12.5px;font-weight:700">Details →</a></div><div class="card-b">
+    <div class="ek-top"><span><b>${eur(s.waarde)}</b> totaal</span>${s.inleg ? `<span><b class="${s.waarde >= s.inleg ? 'up' : 'dn'}">${s.waarde >= s.inleg ? '+' : ''}${eur(s.waarde - s.inleg)}</b> op ${eur(s.inleg, 0)}</span>` : ''}${tovNiets(s)}</div>
+    ${verdelingHtml(s, true)}</div></div>`;
+}
+// Proefcijfers van het nepgeld: AI-kosten, trades, gemiste kansen, voorspeller
+const voorspellerPauze = () => { const d = (D.dagen || [])[0]?.datum; return !d || Date.now() - new Date(d) > 2 * 86400e3; };
+function nepStatKaart() {
+  const k = D.state?.kosten, budget = k?.budget || 20;
+  const week = (D.trades || []).filter(t => Date.now() - new Date(t.t) < 7 * 86400e3).length;
+  const g = D.ideeen;
+  const vak = (waarde, label, cls = '') => `<div class="ns-vak"><b class="${cls}">${waarde}</b><span>${label}</span></div>`;
+  return `<div class="card"><div class="card-b ns">
+    ${vak(k ? '€' + nf(k.eur) : '–', `AI van €${budget}`, k && k.eur >= (budget - (k.reserve ?? 2)) * 0.7 ? 'dn' : '')}
+    ${vak(week, `trade${week === 1 ? '' : 's'} deze week`)}
+    ${vak(g ? `${g.filter(x => x.goed).length}/${g.length}` : '–', g ? 'gemist, toch goed' : 'gemist: nog niet gemeten')}
+  </div>${voorspellerPauze() ? `<div class="ns-pauze">Voorspeller staat op pauze: hij was niet beter dan gewoon de trend volgen.</div>` : ''}</div>`;
+}
 function renderHome() {
   const g = gezondheid();
   const r = D.besluit || (D.round?.status === 'klaar' ? D.round : null) || D.round;
-  const msgs = r && (r === D.round || (r.id && r.id === D.round?.id)) ? D.messages : [];
   const vz = (D.voorzittingen || [])[0];
   $('#v-home').innerHTML = `<div class="home">
   ${g ? `<div class="alarm ${g.niveau}"><b>${esc(g.titel)}</b><span>${esc(g.tekst)}</span></div>` : ''}
   ${welkomKaart()}
   <div id="liveKaart"></div>
   <div id="meldBalk">${meldingenKaart(true)}</div>
-  <div class="home-grid">
-  <div class="hg-pf">${echtAan() ? wachtKaart() + echtKaart() : pfKaart()}</div>
-  <div class="hg-tegels alleen-pc">${tegelsKaart(r, vz)}</div>
-  <div class="hg-tl" id="tijdlijn">${tijdlijnKaart()}</div>
-  <div class="hg-vraag" id="vraagVak">${vraagKaart()}</div>
-  ${D.state?.wedden ? `<div class="hg-wed">${wedKaart({ kort: true })}</div>` : ''}
-  </div>
-  <div class="card"><div class="card-h"><h2>De zaal <span class="pill" id="livePill" style="padding:3px 8px;font-size:10px"><span class="dot red"></span>LIVE</span></h2><span class="mut" id="miniFase" style="font-size:12px"></span></div>
-    <div id="aanleidingBalk"></div>
-    <div class="zaal-mini" id="zaalMini"></div>
-    <div style="padding:0 16px 16px"><a class="btn" href="#zaal">Stap de 3D-zaal in <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></a></div>
+  ${vergelijkTegels()}
+  ${echtAan() ? wachtKaart() : ''}
+  <div class="home-2">
+    <div class="home-kol">
+      ${echtAan() ? `<span class="sectie">Echt geld · Bitvavo</span>${echtKortKaart()}` : ''}
+      <span class="sectie">Nepgeld · de proef van het parlement</span>
+      ${nepStatKaart()}
+      <div class="alleen-pc">${tegelsKaart(r, vz)}</div>
+      <div class="card"><div class="card-h"><h2>De zaal <span class="pill" id="livePill" style="padding:3px 8px;font-size:10px"><span class="dot red"></span>LIVE</span></h2><span class="mut" id="miniFase" style="font-size:12px"></span></div>
+        <div id="aanleidingBalk"></div>
+        <div class="zaal-mini" id="zaalMini"></div>
+        <div style="padding:0 16px 16px"><a class="btn" href="#zaal">Stap de 3D-zaal in <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></a></div>
+      </div>
+      ${D.state?.wedden ? wedKaart({ kort: true }) : ''}
+    </div>
+    <div class="home-kol">
+      <div id="tijdlijn">${tijdlijnKaart()}</div>
+      <div id="vraagVak">${vraagKaart()}</div>
+    </div>
   </div>
   </div>`;
   $('#welkomWeg')?.addEventListener('click', () => { zetOnthoud('hs-welkom-weg', '1'); $('#welkom')?.remove(); });
   koppelVraag();
   koppelOpdrachten(() => renderHome());
-  requestAnimationFrame(() => {
-    const snaps = D.snapshots || [], v = waarde();
-    if (echtAan()) { tekenEchtLijn($('#heroChart')); updateMini(speler.s); return; }
-    lijn($('#heroChart'), [
-      { data: snaps.map(s => Number(s.bench)), color: '#A3AAC2', dash: true, w: 1.5 },
-      { data: snaps.map(s => Number(s.value)).concat(v), color: '#F25600', w: 2.4, fill: 'rgba(242,86,0,.12)' },
-    ]);
-    updateMini(speler.s);
-  });
+  requestAnimationFrame(() => updateMini(speler.s));
+}
+// Meer: alles wat niet in de onderbalk past
+function renderMeer() {
+  const rij = (href, titel, uitleg) => `<a class="row meer-rij" href="${href}"><div class="nm"><b>${titel}</b><span>${uitleg}</span></div><span class="mut">›</span></a>`;
+  const k = D.state?.kosten;
+  $('#v-meer').innerHTML = `<h2 class="pagetitle">Meer</h2><div class="card">
+    ${rij('#markt', 'Markt', 'Koersen van alle munten en aandelen')}
+    ${rij('#traders', 'Traders', 'De 10 traders: hoe vaak ze gelijk hebben')}
+    ${rij('#voorspel', 'Voorspel', voorspellerPauze() ? 'Staat op pauze' : 'De dagvoorspelling')}
+    ${rij('#bronnen', 'Bronnen en kosten', k ? `AI deze maand: €${nf(k.eur)} van €${k.budget || 20}` : 'Werken alle bronnen?')}
+    ${rij('#zaal', 'De zaal in 3D', 'Kijk mee met het debat')}
+  </div>`;
 }
 function koppelVraag() {
   const f = $('#vraagForm'); if (!f) return;
@@ -858,7 +889,6 @@ function grensHtml(p, val) {
   return `<span class="gb" title="Automatisch verkopen bij ${pc(g.stop)} of ${pc(g.doel)}"><em class="l">${g.vast ? '🔒 ' : ''}${pc(g.stop)}</em><span class="gb-b"><span class="gb-p" style="left:${plek}%"></span></span><em class="r">${pc(g.doel)}</em></span>`;
 }
 function renderPortefeuille() {
-  if (echtAan()) return renderEchtPortefeuille();
   const v = waarde(), b = benchWaarde(), r = v / 1000 - 1;
   const [heel, cent] = nf(v).split(',');
   const pos = Object.entries(D.state?.positions || {}).filter(([, p]) => p.qty > 0).map(([s, p]) => ({ s, p, val: p.qty * (prijzen[s] || 0) })).sort((a, b) => b.val - a.val);
@@ -866,7 +896,9 @@ function renderPortefeuille() {
   const shorts = Object.entries(D.state?.shorts || {}).map(([s, p]) => ({ s, p, val: shortWaarde(s) }));
   const delen = [{ naam: 'Vrij geld', val: Number(D.state?.cash || 0), kleur: '#CBD2E1' }, ...(D.state?.pot ? [{ naam: 'Dividendpot', val: Number(D.state.pot), kleur: '#B8862B' }] : []), ...(D.state?.wedden ? [{ naam: 'Wedpot', val: wedWaarde(), kleur: '#2563EB' }] : []), ...pos.map((x, i) => ({ naam: x.s, val: x.val, kleur: kleuren[i % kleuren.length] })), ...shorts.map(x => ({ naam: `${x.s} op daling`, val: x.val, kleur: '#334155' }))];
   $('#v-portefeuille').innerHTML = `
-  <h2 class="pagetitle">Portefeuille</h2>
+  <h2 class="pagetitle">Parlement <span class="mut" style="font-size:14px;font-weight:600">· nepgeld, de proef</span></h2>
+  <div class="snel"><a href="#zaal">De zaal</a><a href="#traders">Traders</a><a href="#voorspel">Voorspel</a><a href="#markt">Markt</a></div>
+  <div class="ns-los">${nepStatKaart()}</div>
   <div class="grid">
     <div class="col">
       <div class="card hero">
@@ -897,10 +929,10 @@ function renderPortefeuille() {
   requestAnimationFrame(tekenPf);
 }
 function tekenPf() {
-  const c = $('#pfChart'); if (!c) return;
+  const c = $('.view.on #pfChart'); if (!c) return;
   const uren = { '1D': 24, '1W': 168, '1M': 720, Alles: 1e9 }[bereik];
   const grens = Date.now() - uren * 3600000;
-  if (echtAan()) { const pts = echtSnaps(), oud = A.snapshots; A.snapshots = pts.filter(x => new Date(x.t) >= grens); tekenEchtLijn(c, { labels: true, pad: 10 }); A.snapshots = oud; return; }
+  if (tabVan() === 'echt') { const pts = echtSnaps(), oud = A.snapshots; A.snapshots = pts.filter(x => new Date(x.t) >= grens); tekenEchtLijn(c, { labels: true, pad: 10 }); A.snapshots = oud; return; }
   const s = (D.snapshots || []).filter(x => new Date(x.t) >= grens);
   lijn(c, [
     { data: s.map(x => Number(x.bench)), color: '#A3AAC2', dash: true, w: 1.6 },
@@ -1016,19 +1048,22 @@ document.querySelectorAll('.sheet .grip, .sheet .hd').forEach(el => el.onclick =
 document.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => { zaal?.camera(b.dataset.cam); document.querySelectorAll('[data-cam]').forEach(x => x.classList.toggle('on', x === b)); });
 
 // ---------- router ----------
+// Onderbalk: Home · Echt geld · Parlement · Advies · Meer. Oude adressen (#portefeuille) blijven werken.
+const KNOP_VAN = { home: 'home', echt: 'echt', parlement: 'parlement', portefeuille: 'parlement', zaal: 'parlement', advies: 'advies', meer: 'meer', markt: 'meer', traders: 'meer', voorspel: 'meer', bronnen: 'meer' };
 function route() {
-  const h = (location.hash || '#home').slice(1);
-  const tab = ['home', 'markt', 'zaal', 'portefeuille', 'traders', 'voorspel', 'advies', 'bronnen'].includes(h) ? h : 'home';
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  const h = tabVan(), tab = h in KNOP_VAN ? h : 'home';
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === KNOP_VAN[tab]));
   if (tab === 'zaal') { openZaal(); return; }
   sluitZaal();
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + tab));
-  if (tab === 'home') renderHome(); else if (tab === 'markt') renderMarktView(); else if (tab === 'portefeuille') renderPortefeuille(); else if (tab === 'bronnen') renderBronnen(); else if (tab === 'voorspel') renderVoorspel(); else if (tab === 'advies') openAdvies(); else renderTraders();
+  const view = tab === 'parlement' ? 'portefeuille' : tab;
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + view));
+  ({ home: renderHome, echt: renderEchtPortefeuille, parlement: renderPortefeuille, portefeuille: renderPortefeuille, markt: renderMarktView, bronnen: renderBronnen, voorspel: renderVoorspel, advies: openAdvies, meer: renderMeer, traders: renderTraders })[tab]();
+  scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
 // Alleen opnieuw tekenen als de breedte verandert: iOS vuurt 'resize' af bij elke scroll (adresbalk in/uit),
 // en de hele pagina opnieuw opbouwen tijdens het scrollen liet de onderbalk haperen.
-let rt, laatsteBreedte = innerWidth; addEventListener('resize', () => { if (innerWidth === laatsteBreedte) return; laatsteBreedte = innerWidth; clearTimeout(rt); rt = setTimeout(() => { const h = location.hash.slice(1) || 'home'; if (h === 'home') renderHome(); if (h === 'portefeuille') tekenPf(); }, 150); });
+let rt, laatsteBreedte = innerWidth; addEventListener('resize', () => { if (innerWidth === laatsteBreedte) return; laatsteBreedte = innerWidth; clearTimeout(rt); rt = setTimeout(() => { const h = location.hash.slice(1) || 'home'; if (h === 'home') renderHome(); if (['portefeuille', 'parlement', 'echt'].includes(h)) tekenPf(); }, 150); });
 
 // ---------- WEDDENSCHAPPEN (Polymarket, nepgeld) ----------
 // Per weddenschap in één oogopslag: waarop het geld staat (JA of NEE), hoeveel, wat het nu waard is,
@@ -1124,6 +1159,7 @@ function renderVoorspel() {
     ${vsOud ? `<div class="card-b vs-blok" style="padding-top:0">${perDag.map(d => `<span class="eyebrow">${dagNaam(d)}</span>${ouder.filter(v => v.datum === d).map(voorspelKaart).join('')}`).join('')}</div>` : ''}</div>` : ''}`;
   $('#v-voorspel').innerHTML = `
   <h2 class="pagetitle">Voorspel</h2>
+  ${voorspellerPauze() ? '<div class="alarm oranje"><b>De voorspeller staat op pauze</b><span>Hij was niet beter dan gewoon de trend volgen. Er komen geen nieuwe dagvoorspellingen; oude worden nog wel nagekeken.</span></div>' : ''}
   <div class="vs-pagina">
   <div class="vs-kol">
   <div class="card"><div class="card-b vs-blok">
@@ -1176,6 +1212,15 @@ function bronLamp(b, s) {
   if (uur > MAX_UUR[b.elk]) return { kleur: 'oranje', tekst: `Laatst gelukt ${geleden(s.t)}` };
   return { kleur: 'groen', tekst: 'Actief' };
 }
+// Kostenmeter: wat kost elk onderdeel, en hoeveel is dat van het actief deel van je echte geld?
+const ONDERDEEL_NAAM = { verkenner: 'Verkenner', debat: 'Voorstellen en debat', stemmen: 'Stemmen', advies: 'Jouw advies', uitleg: 'Uitleg', voorspeller: 'Voorspeller', overig: 'Overig' };
+function kostenPerOnderdeel(k) {
+  const per = Object.entries(k.onderdelen || {}).filter(([, usd]) => usd > 0).sort((a, b) => b[1] - a[1]);
+  const koers = k.usdEur || 0.93, max = Math.max(...per.map(([, u]) => u), 1e-9);
+  let deel = '';
+  if (echtAan()) { const s = echtStand(), actief = echtDelen(s)[2].val, ruimte = s.waarde * 0.30; deel = `<p class="mut" style="font-size:12px;margin-top:8px">Dat is ${pct(k.eur / ruimte, 1).replace('+', '')} van de ruimte voor je actief deel (30% = ${eur(ruimte, 0)})${actief > 0 ? ` en ${pct(k.eur / actief, 1).replace('+', '')} van wat er nu actief in staat (${eur(actief, 0)})` : ''}.</p>`; }
+  return per.length ? `<div class="ko-lijst">${per.map(([o, usd]) => `<div class="ko-rij"><span>${ONDERDEEL_NAAM[o] || esc(o)}</span><i><u style="width:${usd / max * 100}%"></u></i><b>€${nf(usd * koers)}</b></div>`).join('')}</div>${deel}` : deel;
+}
 function renderBronnen() {
   const st = D.state?.bronStatus || {};
   const rijen = BRONNEN_LIJST.map(b => ({ b, s: st[b.id], l: bronLamp(b, st[b.id]) }));
@@ -1184,14 +1229,15 @@ function renderBronnen() {
   const groepen = [...new Set(BRONNEN_LIJST.map(b => b.groep))];
   const laatst = Object.values(st).map(s => s?.t).filter(Boolean).sort().at(-1);
   const ELK = { '5min': 'elke 5 min', uur: 'elk uur', zitting: 'bij elke zitting (7 per dag)', dag: 'dagelijks' };
-  const k = D.state?.kosten, kostPct = k ? Math.min(1, k.eur / (k.budget || 50)) : 0;
+  const k = D.state?.kosten, kostPct = k ? Math.min(1, k.eur / (k.budget || 20)) : 0;
   $('#v-bronnen').innerHTML = `
   <h2 class="pagetitle">Bronnen</h2>
   <div id="meldKaart">${meldingenKaart()}</div>
   ${k ? `<div class="card"><div class="card-h"><h2>AI-kosten deze maand</h2><span class="chip ${kostPct >= 0.7 ? 'dn' : ''}">${kostPct >= 0.7 ? 'spaarstand' : 'normaal'}</span></div>
-        <div class="card-b"><div class="kosten"><b>€${nf(k.eur)}</b><span class="mut">van €${k.budget || 50}</span></div>
+        <div class="card-b"><div class="kosten"><b>€${nf(k.eur)}</b><span class="mut">van €${k.budget || 20}</span></div>
         <div class="kbar"><i style="width:${kostPct * 100}%;background:${kostPct >= 0.9 ? 'var(--red)' : kostPct >= 0.7 ? 'var(--gold)' : 'var(--iris)'}"></i><s style="left:70%"></s></div>
-        <p class="mut" style="font-size:12px;margin-top:8px">Vanaf €${Math.round((k.budget || 50) * 0.7)} gebruiken de duurste traders een goedkoper AI-model. Bij €${k.budget || 50} pauzeert het parlement tot volgende maand.</p>
+        ${kostenPerOnderdeel(k)}
+        <p class="mut" style="font-size:12px;margin-top:8px">Bij €${(k.budget || 20) - (k.reserve ?? 2)} stoppen de zittingen tot volgende maand; de laatste €${k.reserve ?? 2} blijft over voor jouw adviesvragen. Bij €${k.budget || 20} stopt alles.</p>
         ${D.state?.herhaald?.aantal && D.state.herhaald.maand === new Date().toISOString().slice(0, 7) ? `<p class="mut" style="font-size:12px;margin-top:6px">♻ Deze maand ${D.state.herhaald.aantal} keer een herhaald voorstel overgeslagen (kort geleden al afgewezen, niets veranderd): ± €${nf(D.state.herhaald.aantal * 0.045)} bespaard.</p>` : ''}</div></div>` : ''}
   <div class="card bronsamen"><div class="card-b">
     <div class="bs-top"><div class="bs-groot"><b style="${tel('groen') ? '' : 'color:var(--mut)'}">${tel('groen')}</b><span>van de ${rijen.length} actief</span></div>
@@ -1321,7 +1367,7 @@ function profielKaart() {
       <fieldset><legend>Uitvoeren via Hamerslag</legend>
         <label class="adv-check"><input type="checkbox" name="uitvoeren" ${p.uitvoeren === true ? 'checked' : ''}> Geef me een knop <b>Uitvoeren</b> bij koop- en verkoopadvies voor crypto. Pas na mijn tik plaatst Hamerslag de order op Bitvavo.</label>
         <div class="adv-h-rij twee"><label>Max per order (€) <input name="maxPerOrder" type="number" min="5" step="5" value="${esc(p.maxPerOrder ?? 500)}"></label><label>Max per week (€) <input name="maxPerWeek" type="number" min="5" step="5" value="${esc(p.maxPerWeek ?? 1000)}"></label></div>
-        <label class="adv-check"><input type="checkbox" name="parlement" ${p.parlement === true ? 'checked' : ''}> <b>Het parlement belegt mijn echte geld</b> volgens het plan: 35% Bitcoin en 20% Ethereum als kern, max 30% actief, altijd 10% euro. Elk voorstel komt eerst bij mij langs.</label>
+        <label class="adv-check"><input type="checkbox" name="parlement" ${p.parlement === true ? 'checked' : ''}> <b>Stuur aangenomen voorstellen van het parlement ook naar mij</b>: het parlement oefent met nepgeld; wordt een voorstel aangenomen, dan krijg ik de vraag "wil je dit ook?" voor mijn echte geld (max 30% actief, altijd 10% euro).</label>
         <p class="mut adv-klein" style="margin:4px 0 0">Altijd: Bitcoin max 35%, Ethereum max 25%, andere munten max 10%, 10% euro achter de hand. Niet uitvoeren als de koers 3% in je nadeel bewoog, en de knop vervalt na 3 uur. Uitzetten = noodstop: alles wat nog openstaat vervalt. Nodig: een Bitvavo-sleutel met "Inzien" + "Handelen" (nooit "Opnemen").</p>
       </fieldset>
       <fieldset><legend>Bezit bij je broker (aandelen, ETF's)</legend><p class="mut adv-klein" style="margin:0 0 6px">Bitvavo komt er vanzelf bij. Vul hier in wat je ergens anders hebt.</p><div id="handLijst">${h.map(rij).join('')}</div><button type="button" class="adv-plus" id="handPlus">+ Regel erbij</button></fieldset>
@@ -1388,7 +1434,7 @@ function koppelAdvies() {
     const handmatig = [...f.querySelectorAll('.adv-h-rij')].map(r => ({ asset: r.querySelector('[name=h-asset]').value.trim().toUpperCase(), aantal: num(r.querySelector('[name=h-aantal]').value), aankoopprijs: num(r.querySelector('[name=h-prijs]').value), waar: 'broker' })).filter(x => x.asset && x.aantal > 0);
     const data = { inzet: num(f.inzet.value), maandelijks: num(f.maandelijks.value), risico: f.risico.value || null, horizon: f.horizon.value, notitie: f.notitie.value.trim(), seintjes: f.seintjes.checked, uitvoeren: f.uitvoeren.checked, parlement: f.uitvoeren.checked && f.parlement.checked, maxPerOrder: num(f.maxPerOrder.value), maxPerWeek: num(f.maxPerWeek.value), handmatig };
     if (data.uitvoeren && !A.profiel?.uitvoeren && !confirm('Uitvoeren aanzetten?\n\nJe krijgt dan bij koop- en verkoopadvies voor crypto een knop. Druk je op Uitvoeren, dan koopt of verkoopt Hamerslag met ECHT geld op Bitvavo (binnen je grenzen).')) return;
-    if (data.parlement && !A.profiel?.parlement && !confirm('Het parlement laten beleggen met je echte geld?\n\nDe traders debatteren dan over je Bitvavo-geld. Aangenomen voorstellen komen als knop bij jou: pas na jouw tik koopt Hamerslag. Eerst wordt de kern opgebouwd (35% Bitcoin, 20% Ethereum).')) return;
+    if (data.parlement && !A.profiel?.parlement && !confirm('Aangenomen voorstellen ook naar jou sturen?\n\nHet parlement oefent met nepgeld. Wordt een voorstel aangenomen, dan krijg je de vraag "wil je dit ook?". Pas na jouw tik koopt Hamerslag met je echte geld.')) return;
     const m = $('#profielMelding');
     try { await bewaarProfiel(data); A.profiel = data; profielOpen = false; m.textContent = 'Bewaard.'; m.className = 'adv-klein up'; setTimeout(renderAdvies, 900); }
     catch (err) { m.textContent = 'Bewaren lukte niet: ' + (err.message || ''); m.className = 'adv-klein dn'; }
@@ -1401,7 +1447,7 @@ async function start() {
   [D, A] = await Promise.all([laad(), laadAdvies().catch(() => null)]); bereken(); window.__D = D;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(verversMeldingen).catch(() => {});
   $('#demoTag').hidden = !D.demo;
-  $('#sub').textContent = `${actieveTraders().length} AI-traders · ${echtAan() ? 'echt geld (Bitvavo)' : 'nepgeld'}${D.demo ? ' · voorbeelddata' : ''}`;
+  $('#sub').textContent = `${actieveTraders().length} AI-traders · ${echtAan() ? 'echt geld + nepgeld' : 'nepgeld'}${D.demo ? ' · voorbeelddata' : ''}`;
   renderBreaking();
   speler.op(s => { if ((location.hash || '#home') === '#home') updateMini(s); });
   if (D.demo) speler.speel(D.round, D.messages, { lus: true });
@@ -1425,7 +1471,7 @@ async function start() {
       if (A && ++advTel % 2 === 0) try {
         const oud = JSON.stringify([A.opdrachten, A.bezit?.t]); A = await laadAdvies();
         const h = location.hash || '#home';
-        if (JSON.stringify([A.opdrachten, A.bezit?.t]) !== oud && (h === '#home' || h === '#portefeuille') && !document.querySelector('.adv-opdr button:disabled')) route();
+        if (JSON.stringify([A.opdrachten, A.bezit?.t]) !== oud && (h === '#home' || h === '#echt') && !document.querySelector('.adv-opdr button:disabled')) route();
       } catch {}
     }
     setTimeout(peil, wacht);

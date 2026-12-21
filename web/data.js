@@ -33,14 +33,14 @@ export async function laad() {
     const d = await import('./demo.js');
     return {
       demo: true, traders: d.DEMO_TRADERS, market: d.DEMO_MARKET, state: d.DEMO_STATE, snapshots: d.DEMO_SNAPSHOTS,
-      trades: d.DEMO_TRADES.slice().reverse(), headlines: d.DEMO_HEADLINES, round: d.DEMO_ROUND, besluit: d.DEMO_ROUND, rondes: [{ id: 14, ...d.DEMO_ROUND }], vragen: demoVragen, ...demoVoorspel(), live: { fase: 'zitting', spoed: true, t: new Date().toISOString(), bronnenKlaar: true, onderwerp: d.DEMO_ROUND.spoed?.titel, stappen: [['Wisselkoers', 'ECB via Frankfurter', '$1 = €0,93'], ['Cryptokoersen', 'CoinGecko, gecontroleerd met Bitvavo', '41 munten'], ["Aandelen en ETF's", 'Finnhub (FMP als reserve)', '86 koersen'], ['Nieuws', 'Finnhub, NOS, CoinDesk, ECB, Fed', '20 berichten'], ['Stemming op de markt', 'Fear & Greed', '32/100'], ['Bedrijfsnieuws', 'Finnhub', '7 berichten'], ['Officiële meldingen', 'SEC EDGAR', '2 meldingen'], ['Rente en inflatie', 'FRED', '7 cijfers'], ['Cijferkalender', 'Finnhub', '12 deze week']].map(([naam, bron, aantal], i) => ({ id: 's' + i, naam, bron, aantal, status: 'ok' })) },
+      trades: d.DEMO_TRADES.slice().reverse(), headlines: d.DEMO_HEADLINES, round: d.DEMO_ROUND, besluit: d.DEMO_ROUND, rondes: [{ id: 14, ...d.DEMO_ROUND }], vragen: demoVragen, ideeen: d.DEMO_IDEEEN, ...demoVoorspel(), live: { fase: 'zitting', spoed: true, t: new Date().toISOString(), bronnenKlaar: true, onderwerp: d.DEMO_ROUND.spoed?.titel, stappen: [['Wisselkoers', 'ECB via Frankfurter', '$1 = €0,93'], ['Cryptokoersen', 'CoinGecko, gecontroleerd met Bitvavo', '41 munten'], ["Aandelen en ETF's", 'Finnhub (FMP als reserve)', '86 koersen'], ['Nieuws', 'Finnhub, NOS, CoinDesk, ECB, Fed', '20 berichten'], ['Stemming op de markt', 'Fear & Greed', '32/100'], ['Bedrijfsnieuws', 'Finnhub', '7 berichten'], ['Officiële meldingen', 'SEC EDGAR', '2 meldingen'], ['Rente en inflatie', 'FRED', '7 cijfers'], ['Cijferkalender', 'Finnhub', '12 deze week']].map(([naam, bron, aantal], i) => ({ id: 's' + i, naam, bron, aantal, status: 'ok' })) },
       messages: d.DEMO_MESSAGES, sources: d.DEMO_SOURCES, voorzittingen: d.DEMO_VOORZITTINGEN,
     };
   }
   const c = await client();
   const q = async p => { const { data, error } = await p; if (error) throw error; return data; };
   const sinds = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const [traders, market, state, snapshots, trades, headlines, rounds, voorzittingen, vragen, live, dagen, voorspellingen] = await Promise.all([
+  const [traders, market, state, snapshots, trades, headlines, rounds, voorzittingen, vragen, live, dagen, voorspellingen, ideeen] = await Promise.all([
     q(c.from('traders').select('*').order('joined_at')),
     q(c.from('market').select('*')),
     q(c.from('state').select('*').eq('id', 1).maybeSingle()).then(r => r?.data ? { ...r.data, id: 1 } : r),
@@ -53,6 +53,8 @@ export async function laad() {
     c.from('live').select('data').eq('id', 1).maybeSingle().then(r => r.data?.data || null, () => null),
     c.from('dagvoorspelling').select('*').order('datum', { ascending: false }).limit(14).then(r => r.data || [], () => []),
     c.from('voorspellingen').select('*').order('id', { ascending: false }).limit(150).then(r => r.data || [], () => []),
+    // gemiste kansen: ideeën die niet naar het debat gingen, nagekeken na 3 dagen (null = tabel bestaat nog niet)
+    c.from('ideeen').select('asset,actie,status,goed,na3_rendement,t').neq('status', 'debat').not('goed', 'is', null).order('id', { ascending: false }).limit(100).then(r => r.error ? null : r.data, () => null),
   ]);
   // Laatste afgeronde of lopende ronde
   // 'bezig' telt alleen als hij nog vers is: een zitting die ooit halverwege stopte blijft anders eeuwig 'live'
@@ -66,7 +68,7 @@ export async function laad() {
     ]);
     messages = m; sources = Object.fromEntries(s.map(x => [x.id, x]));
   }
-  return { demo: false, traders, market, state, snapshots: snapshots.reverse(), trades, headlines, round, laatste: rounds[0] || null, besluit: rounds.find(r => r.status === 'klaar') || null, rondes: rounds, voorzittingen, vragen, live, dagen, voorspellingen, messages, sources };
+  return { demo: false, traders, market, state, snapshots: snapshots.reverse(), trades, headlines, round, laatste: rounds[0] || null, besluit: rounds.find(r => r.status === 'klaar') || null, rondes: rounds, voorzittingen, vragen, live, dagen, voorspellingen, ideeen, messages, sources };
 }
 
 // Live updates: nieuwe berichten, rondes en koersen

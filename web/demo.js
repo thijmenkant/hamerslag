@@ -168,7 +168,7 @@ export const DEMO_STATE = {
     fred: ok(16, '7 cijfers'), feargreed: ok(16, '32/100'), anthropic: ok(9, '41 aanroepen'),
   },
   cash: 612.4, start_value: 1000,
-  kosten: { maand: '2026-11', usd: 12.9, eur: 11.98, budget: 50 },
+  kosten: { maand: new Date().toISOString().slice(0, 7), usd: 5.16, eur: 4.8, usdEur: 0.93, budget: 20, reserve: 2, onderdelen: { verkenner: 0.41, debat: 2.05, stemmen: 1.62, advies: 0.74, uitleg: 0.22, overig: 0.12 } },
   pot: 1.84,
   staking: { ETH: 0.0312, SOL: 0.0118 },
   dividend: {
@@ -267,3 +267,6 @@ export const DEMO_MESSAGES = [
     .map(([id, vo, r]) => S(id, 'stem', r, vo ? ['B2'] : ['B10'], { stem: vo ? 'VOOR' : 'TEGEN', bedrag: vo ? { daan: 100, sven: 150, lisa: 75, yara: 120, ruben: 100, noor: 80, sanne: 100 }[id] : null })),
   S('voorzitter', 'uitslag', 'Aangenomen met 7 van 10. KOOP €100 ETH uitgevoerd (bedrag: het middelste van de voorstemmers, die zaten tussen €75 en €150).', [], { uitkomst: 'UITGEVOERD', voor: 7 }),
 ].map((m, i) => ({ ...m, seq: i + 1 }));
+
+// Gemiste kansen (voorbeeld): ideeën die de verkenner tegenhield, 3 dagen later nagekeken
+export const DEMO_IDEEEN = ['SOL', 'AVAX', 'LINK', 'DOGE', 'ADA', 'XRP', 'DOT', 'SOL', 'ETH', 'NEAR', 'ATOM', 'LTC'].map((asset, i) => ({ asset, actie: 'KOOP', status: 'tegengehouden', goed: [1, 5, 9].includes(i), na3_rendement: [1, 5, 9].includes(i) ? 0.031 : -0.012, t: new Date(NU - (i + 3) * 86400000).toISOString() }));

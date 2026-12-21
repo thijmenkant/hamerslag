@@ -777,3 +777,32 @@ nav.tabs a{overflow:hidden;white-space:nowrap;-webkit-user-select:none;user-sele
 .ev-bar{position:relative;height:10px;border-radius:6px;background:var(--line2,#E5E7EB)}
 .ev-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
 .ev-bar u{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#111827;border-radius:1px}
+
+/* Optie B: echt en nepgeld naast elkaar bovenaan */
+.vt-rij{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.vt{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:13px 14px;display:flex;flex-direction:column;gap:4px;color:var(--tx);box-shadow:var(--shadow);min-width:0}
+.vt .eyebrow{font-size:10px;letter-spacing:.08em}
+.vt b{font-family:var(--head);font-size:24px;letter-spacing:-.02em}
+.vt .vt-r{font-size:12.5px;font-weight:700}
+.vt .vt-m{font-size:11.5px;color:var(--mut)}
+.vt svg{width:100%;height:34px;margin-top:4px}
+.vt-echt{background:#0E1220;border-color:#0E1220;color:#fff}
+.vt-echt .eyebrow{color:#A7F3D0}.vt-echt .vt-m{color:#C7CCDA}.vt-echt .up{color:#6EE7B7}.vt-echt .dn{color:#FDA4AF}
+.vt-uitleg{font-size:12.5px;line-height:1.45;margin:-4px 2px 0;color:var(--mut)}
+.sectie{display:block;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:6px 2px -4px}
+.home-2{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media (min-width:980px){.home-2{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}}
+.ek-top{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--mut);margin-bottom:12px}.ek-top b{color:var(--tx)}.ek-top b.up{color:var(--green,#047857)}.ek-top b.dn{color:var(--red,#BE123C)}
+.ns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.ns-vak{background:#F6F7FB;border-radius:12px;padding:10px 4px;display:flex;flex-direction:column;gap:2px}
+.ns-vak b{font-family:var(--head);font-size:17px}.ns-vak span{font-size:11px;color:var(--mut);line-height:1.3}
+.ns-pauze{margin:0 16px 16px;font-size:12px;color:#9A3412;background:#FFF7ED;border-radius:10px;padding:8px 10px}
+.snel{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.snel a{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;color:var(--tx)}
+.ns-los{margin-bottom:14px}
+.meer-rij{color:var(--tx)}.meer-rij .nm{flex:1}
+.ko-lijst{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.ko-rij{display:grid;grid-template-columns:130px minmax(0,1fr) 54px;gap:8px;align-items:center;font-size:12.5px}
+.ko-rij i{height:8px;border-radius:4px;background:var(--line2,#E5E7EB);position:relative;overflow:hidden}.ko-rij u{position:absolute;left:0;top:0;bottom:0;background:var(--iris);border-radius:4px}
+.ko-rij b{text-align:right;font-variant-numeric:tabular-nums}
+nav.tabs a{min-width:64px}
