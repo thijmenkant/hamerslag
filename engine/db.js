@@ -92,11 +92,16 @@ function supabaseDb(base, key) {
     zetMijnBezit: data => upsert('mijn_bezit', [{ id: 1, data, updated_at: new Date().toISOString() }], 'id'),
     tradesSinds: t => req('GET', `trades?select=*&t=gt.${encodeURIComponent(t)}&order=t.asc`),
     laatsteSnapshot: async () => (await req('GET', 'snapshots?select=*&order=t.desc&limit=1'))[0] || null,
+    // Uitvoeren: voorstellen en orders (alleen na jouw akkoord in de app)
+    opdrachtenMetStatus: statussen => req('GET', `opdrachten?select=*&status=in.(${statussen.join(',')})&order=id.asc&limit=50`),
+    opdrachtenSinds: t => req('GET', `opdrachten?select=*&t=gte.${encodeURIComponent(t)}&order=id.asc`),
+    insertOpdracht: rows => insert('opdrachten', rows),
+    updateOpdracht: (id, patch) => req('PATCH', `opdrachten?id=eq.${id}`, patch, 'return=minimal'),
   };
 }
 
 export function geheugenDb() {
-  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [], adviezen: [], profiel: null, mijnBezit: null };
+  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [], adviezen: [], profiel: null, mijnBezit: null, opdrachten: [] };
   let rid = 0;
   return {
     soort: 'geheugen', data: d,
@@ -145,5 +150,9 @@ export function geheugenDb() {
     zetMijnBezit: async data => { d.mijnBezit = structuredClone(data); },
     tradesSinds: async t => d.trades.filter(x => (x.t || '') > t),
     laatsteSnapshot: async () => d.snapshots.at(-1) || null,
+    opdrachtenMetStatus: async statussen => d.opdrachten.filter(o => statussen.includes(o.status)),
+    opdrachtenSinds: async t => d.opdrachten.filter(o => (o.t || '') >= t),
+    insertOpdracht: async rows => { const uit = rows.map(r => ({ id: d.opdrachten.length + 1, t: new Date().toISOString(), ...r })); for (const r of uit) { r.id = d.opdrachten.length + 1; d.opdrachten.push(r); } return uit; },
+    updateOpdracht: async (id, patch) => { Object.assign(d.opdrachten.find(o => o.id === id), patch); },
   };
 }

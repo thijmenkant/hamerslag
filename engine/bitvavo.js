@@ -1,6 +1,7 @@
-// Jouw echte Bitvavo-account uitlezen (ALLEEN LEZEN). Hamerslag koopt of verkoopt nooit iets met echt geld.
-// Maak in Bitvavo (Instellingen → API) een sleutel met alleen het vinkje "Inzien" (View access),
-// en zet hem als geheim BITVAVO_KEY en BITVAVO_SECRET in GitHub.
+// Jouw echte Bitvavo-account. Lezen: saldo en aankopen. Handelen: ALLEEN een order die jij in de app
+// met 'Uitvoeren' goedkeurde (zie uitvoeren.js). Hamerslag kan nooit geld of munten opnemen.
+// Sleutel in Bitvavo (Instellingen → API): "Inzien" aan, "Handelen" alleen als je Uitvoeren wilt, "Opnemen" ALTIJD uit.
+// Zet hem als geheim BITVAVO_KEY en BITVAVO_SECRET in GitHub.
 import crypto from 'node:crypto';
 import { env } from './config.js';
 
@@ -13,24 +14,55 @@ export function handtekening(secret, tijd, methode, pad, body = '') {
   return crypto.createHmac('sha256', secret).update(`${tijd}${methode}${pad}${body}`).digest('hex');
 }
 
-export async function bitvavoLees(pad, { key = env('BITVAVO_KEY'), secret = env('BITVAVO_SECRET'), haal = globalThis.fetch, nu = Date.now() } = {}) {
-  if (!key || !secret) throw new Error('geen BITVAVO_KEY/BITVAVO_SECRET');
-  const tijd = String(nu);
-  const r = await haal(BASIS + pad, {
-    method: 'GET',
-    headers: { 'Bitvavo-Access-Key': key, 'Bitvavo-Access-Timestamp': tijd, 'Bitvavo-Access-Signature': handtekening(secret, tijd, 'GET', pad), 'Bitvavo-Access-Window': '20000' },
-    signal: AbortSignal.timeout(20000),
-  });
+// Fout van Bitvavo zelf (er kwam een antwoord): .status en .code. Kwam er geen antwoord (time-out, netwerk), dan .geenAntwoord.
+export class BitvavoFout extends Error {}
+
+export async function bitvavoVerzoek(methode, pad, body, { key = env('BITVAVO_KEY'), secret = env('BITVAVO_SECRET'), haal = globalThis.fetch, nu = Date.now() } = {}) {
+  if (!key || !secret) throw new BitvavoFout('geen BITVAVO_KEY/BITVAVO_SECRET');
+  const tijd = String(nu), tekst = body === undefined ? '' : JSON.stringify(body);   // precies dezelfde tekst ondertekenen als versturen
+  let r;
+  try {
+    r = await haal(BASIS + pad, {
+      method: methode,
+      headers: { 'Bitvavo-Access-Key': key, 'Bitvavo-Access-Timestamp': tijd, 'Bitvavo-Access-Signature': handtekening(secret, tijd, methode, pad, tekst), 'Bitvavo-Access-Window': '20000', ...(tekst ? { 'content-type': 'application/json' } : {}) },
+      body: tekst || undefined,
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (e) { const f = new BitvavoFout(`Bitvavo niet bereikbaar: ${e.message}`); f.geenAntwoord = true; throw f; }
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(`Bitvavo ${r.status}${j?.errorCode ? ` (code ${j.errorCode})` : ''}: ${String(j?.error || 'onbekende fout').slice(0, 160)}`);
+  if (!r.ok) { const f = new BitvavoFout(`Bitvavo ${r.status}${j?.errorCode ? ` (code ${j.errorCode})` : ''}: ${String(j?.error || 'onbekende fout').slice(0, 160)}`); f.status = r.status; f.code = j?.errorCode; throw f; }
   return j;
 }
+export const bitvavoLees = (pad, opts) => bitvavoVerzoek('GET', pad, undefined, opts);
 
-// Saldo per munt: [{ sym, aantal, inOrder }]. EUR is je vrije geld op Bitvavo.
+// Marktgegevens (openbaar): minimum per order, decimalen, of er gehandeld wordt
+export async function bitvavoMarkt(markt, { haal = globalThis.fetch } = {}) {
+  const r = await haal(`${BASIS}/v2/markets?market=${encodeURIComponent(markt)}`, { signal: AbortSignal.timeout(15000) });
+  const j = await r.json().catch(() => null);
+  const m = Array.isArray(j) ? j[0] : j;
+  if (!r.ok || !m?.market) throw new BitvavoFout(`Bitvavo kent markt ${markt} niet`);
+  return { markt: m.market, status: m.status, minEur: Number(m.minOrderInQuoteAsset || 5), minAantal: Number(m.minOrderInBaseAsset || 0), aantalDecimalen: Number(m.quantityDecimals ?? 8), eurDecimalen: Number(m.notionalDecimals ?? 2) };
+}
+
+// Naar beneden afronden op n decimalen (nooit meer kopen/verkopen dan bedoeld), als tekst zoals Bitvavo wil
+export const omlaag = (v, n) => { const f = 10 ** n; return (Math.floor(Number(v) * f + 1e-9) / f).toFixed(n); };
+
+// Een market-order. Kopen: eur (bedrag in euro). Verkopen: eur, of aantal (munten, bijv. alles).
+// clientOrderId (UUID) maakt dubbel plaatsen onmogelijk; operatorId is verplicht bij Bitvavo.
+export async function plaatsOrder({ markt, kant, eur, aantal, info, clientOrderId, operatorId, ...opts }) {
+  const body = { market: markt, side: kant === 'koop' ? 'buy' : 'sell', orderType: 'market', clientOrderId, operatorId };
+  if (aantal != null) body.amount = omlaag(aantal, info.aantalDecimalen);
+  else body.amountQuote = omlaag(eur, info.eurDecimalen);
+  const j = await bitvavoVerzoek('POST', '/v2/order', body, opts);
+  const gevuld = Number(j?.filledAmount || 0), gevuldEur = Number(j?.filledAmountQuote || 0);
+  return { orderId: j?.orderId, status: j?.status, aantal: gevuld, eur: gevuldEur, gemPrijs: gevuld > 0 ? gevuldEur / gevuld : null, kosten: Number(j?.feePaid || 0), kostenMunt: j?.feeCurrency || null, verstuurd: body };
+}
+
+// Saldo per munt: [{ sym, aantal, vrij, inOrder }]. EUR is je vrije geld op Bitvavo.
 export async function bitvavoSaldo(opts = {}) {
   const j = await bitvavoLees('/v2/balance', opts);
   if (!Array.isArray(j)) throw new Error('Bitvavo: onverwacht antwoord op saldo');
-  return j.map(b => ({ sym: String(b.symbol || '').toUpperCase(), aantal: Number(b.available || 0) + Number(b.inOrder || 0), inOrder: Number(b.inOrder || 0) }))
+  return j.map(b => ({ sym: String(b.symbol || '').toUpperCase(), aantal: Number(b.available || 0) + Number(b.inOrder || 0), vrij: Number(b.available || 0), inOrder: Number(b.inOrder || 0) }))
     .filter(b => b.sym && b.aantal > 0);
 }
 

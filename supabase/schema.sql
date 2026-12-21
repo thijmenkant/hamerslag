@@ -275,3 +275,38 @@ drop policy if exists "bezit lezen" on mijn_bezit;
 create policy "bezit lezen" on mijn_bezit for select to authenticated using (true);
 grant select on mijn_bezit to authenticated;
 grant all on mijn_bezit to service_role;
+
+-- Uitvoeren: een voorstel uit een advies wordt pas een echte order op Bitvavo als jij in de app op 'Uitvoeren' drukt.
+-- De app mag ALLEEN de status van een open voorstel op 'akkoord' of 'afgewezen' zetten (zolang het geldig is).
+-- Bedrag, munt en de rest maakt alleen de motor (service_role). Zet in Supabase "Allow new users to sign up" UIT.
+create table if not exists opdrachten (
+  id bigint generated always as identity primary key,
+  t timestamptz not null default now(),
+  advies_id bigint references adviezen(id) on delete set null,
+  actie_nr int,
+  asset text not null,
+  markt text not null,
+  kant text not null check (kant in ('koop','verkoop')),
+  bedrag numeric,
+  alles boolean not null default false,
+  prijs numeric,
+  geldig_tot timestamptz not null,
+  status text not null default 'voorstel' check (status in ('voorstel','akkoord','afgewezen','verlopen','vervangen','bezig','uitgevoerd','geblokkeerd','mislukt','onzeker')),
+  akkoord_at timestamptz,
+  client_order_id uuid,
+  resultaat jsonb,
+  reden text,
+  uitgevoerd_at timestamptz
+);
+create index if not exists opdrachten_status on opdrachten (status);
+alter table opdrachten enable row level security;
+revoke all on opdrachten from anon, authenticated;
+drop policy if exists "opdrachten lezen" on opdrachten;
+create policy "opdrachten lezen" on opdrachten for select to authenticated using (true);
+drop policy if exists "opdrachten beslissen" on opdrachten;
+create policy "opdrachten beslissen" on opdrachten for update to authenticated
+  using (status = 'voorstel' and geldig_tot > now())
+  with check (status in ('akkoord','afgewezen'));
+grant select on opdrachten to authenticated;
+grant update (status, akkoord_at) on opdrachten to authenticated;
+grant all on opdrachten to service_role;

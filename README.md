@@ -210,7 +210,7 @@ Elke 5 minuten checkt `engine/nieuwscheck.js` het nieuws (Finnhub, NOS, NOS Econ
 
 ## Mijn advies (je eigen, echte geld)
 
-Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat zal ik kopen?", "moet ik mijn ETH verkopen?") en binnen ± 5 minuten staat er een concreet advies, met een melding op je telefoon. Hamerslag koopt of verkoopt **nooit** zelf iets met echt geld: jij leest het advies en drukt zelf op de knop in Bitvavo of bij je broker.
+Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat zal ik kopen?", "moet ik mijn ETH verkopen?") en binnen ± 5 minuten staat er een concreet advies, met een melding op je telefoon. Standaard koopt of verkoopt Hamerslag niets zelf. Zet je **Uitvoeren** aan in je profiel, dan krijg je bij een koop- of verkoopadvies voor crypto een knop: pas als jij op **Uitvoeren** drukt, plaatst Hamerslag de order op Bitvavo (zie hieronder). Aandelen en ETF's doe je altijd zelf bij je broker.
 
 - **Het advies** komt van Sonnet 5.5, dat wat langer nadenkt dan bij de zittingen (± 3 cent per advies, telt mee in de kostenmeter). Het krijgt mee: je profiel, je echte bezit met aankoopprijzen, de koersen, het nieuws van de laatste 24 uur, de dagvoorspelling, wat het parlement deed en **hoe vaak het parlement tot nu toe gelijk had**. Je krijgt per actie een bedrag, waar je het doet (crypto op Bitvavo, aandelen en ETF's bij je broker), een stop-loss en een koersdoel, plus waarom, wat er mis kan gaan en wanneer het advies niet meer klopt.
 - **Huisregels voor echt geld:** nooit meer dan 25% van je beleggingsbedrag in één losse munt of één los aandeel, geen lenen, geen hefboom, niet short gaan, grote bedragen in delen. 'Wachten' is een gewoon advies.
@@ -218,21 +218,23 @@ Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat z
 - **Seintjes** (aan/uit in je profiel): een gratis melding als een stop-loss of doel uit een advies geraakt wordt; een automatisch advies (altijd met melding) als iets wat je bezit in 24 uur 10% of meer zakt; en een automatisch advies als het parlement met 8 of meer van de 10 stemmen handelt (alleen een melding als het advies is om iets te doen). Hoogstens 3 automatische adviezen per dag.
 - **Grenzen:** 20 vragen per 24 uur. Is het AI-budget op, dan pauzeert ook het advies.
 
+**Uitvoeren (één tik, alleen crypto op Bitvavo):**
+1. Advies "Bijkopen €150 ETH" → in het advies staat een voorstel met **Uitvoeren** / **Afwijzen** (3 uur geldig). Het bedrag is al binnen je grenzen gezet.
+2. Jij drukt op Uitvoeren (en bevestigt). De app kan alleen dat: akkoord of afgewezen. Bedrag en munt kan de app niet veranderen (de database staat het niet toe).
+3. Bij de volgende check (± 5 à 15 minuten, GitHub is soms later) controleert de motor alles opnieuw en plaatst een market-order. Je krijgt een melding: "Gekocht: 0,05 ETH voor €150".
+- **Grenzen:** max per order (standaard €500) en per week (standaard €1.000), allebei aan te passen in je profiel; nooit meer dan 25% van je beleggingsgeld in één munt; niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog; vervalt als de order niet binnen 90 minuten na je akkoord geplaatst kon worden. Te weinig vrij geld → kleiner bedrag of geen order.
+- **Nooit dubbel:** elke order krijgt een vast nummer en wordt nooit automatisch opnieuw geprobeerd. Kwam er geen antwoord van Bitvavo, dan krijg je een melding om in de Bitvavo-app te kijken.
+- **Noodstop:** zet Uitvoeren uit in je profiel. Alles wat nog openstaat vervalt meteen bij de volgende check.
+- **Sleutel:** "Inzien" + "Handelen". **Nooit "Opnemen"**: dan kan er nooit geld of crypto van je account af, ook niet als de sleutel uitlekt.
+
 **Instellen:**
-1. Supabase → **SQL Editor** → plak opnieuw de hele `supabase/schema.sql` → **Run** (dat maakt de tabellen `adviezen`, `mijn_profiel` en `mijn_bezit`).
-2. Optioneel, Bitvavo koppelen (**alleen meekijken**): Bitvavo → Instellingen → API → nieuwe sleutel met **alleen "Inzien"**, niet handelen en niet opnemen. Zet de sleutel in GitHub (Settings → Secrets and variables → Actions) als `BITVAVO_KEY` en het geheim als `BITVAVO_SECRET`. De controle-taak test de sleutel en waarschuwt hard als hij méér mag dan meekijken.
+1. Supabase → **SQL Editor** → plak opnieuw de hele `supabase/schema.sql` → **Run** (dat maakt de tabellen `adviezen`, `mijn_profiel`, `mijn_bezit` en `opdrachten`). Controleer dat **"Allow new users to sign up" UIT** staat: wie kan inloggen, kan op Uitvoeren drukken.
+2. Bitvavo koppelen: Bitvavo → Instellingen → API → nieuwe sleutel met **"Inzien"**, plus **"Handelen"** als je de knop Uitvoeren wilt. **Nooit "Opnemen".** Zet de sleutel in GitHub (Settings → Secrets and variables → Actions) als `BITVAVO_KEY` en het geheim als `BITVAVO_SECRET`. De controle-taak laat zien of de sleutel werkt en of hij mag handelen.
+3. Voor de knop: zet in de app bij Mijn profiel **Uitvoeren** aan en kies je grenzen.
 
 Zonder Bitvavo-koppeling werkt het ook: vul je bezit dan zelf in bij je profiel.
 
 Let op: het blijft advies van een AI, geen erkend financieel adviseur. Beleg alleen geld dat je kunt missen. Het kaartje **Hoe betrouwbaar?** laat zien hoe vaak het parlement en de dagvoorspelling tot nu toe gelijk hadden; pas na honderden beoordelingen zegt dat echt iets.
-
-## Later: echt geld
-
-Eerst een maand oefenen met nepgeld. Daarna zoeken we grondig uit hoe het live kan:
-- **Broker en API:** Bitvavo voor crypto (officiële API). Voor aandelen, ETF's, goud en dividend een andere broker met API (bijv. Interactive Brokers).
-- **Inleggen:** een startbedrag (bijv. €1.000) en elke week een vast bedrag (bijv. €25) dat het parlement verdeelt.
-- **Veiligheid:** een sleutel die kan handelen maar nooit geld kan opnemen, maxima per order en per dag (voorlopig €50 per order en €100 per dag), eerst een week schaduwhandel en een noodknop in de app.
-- **Noodknop en bijsturen:** zelf kunnen zeggen "verkoop €100 hiervan en zet het daarin".
 
 ## Instellingen
 
@@ -257,6 +259,7 @@ NABOOTSING=1 node test/week-simulatie.js   # hetzelfde, maar via de echte databa
 node test/reservebronnen.js     # prijscontrole, reservebronnen en ECB/Fed-nieuws
 node test/extrabronnen.js       # nieuws per aandeel, cijferkalender, SEC, FRED en een ronde met de echte bronnenketen
 node test/advies.js             # Mijn advies: Bitvavo-handtekening, aankoopprijzen, advies en seintjes
+node test/uitvoeren.js          # Uitvoeren: voorstel → akkoord → order, grenzen, koerscheck, noodstop, fouten
 ```
 
 De weeksimulatie laat ook zien hoeveel zittingen er komen en wat het ongeveer kost.

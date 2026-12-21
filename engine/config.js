@@ -112,7 +112,8 @@ export const STAKING = { ETH: 0.025, SOL: 0.055, ADA: 0.022, DOT: 0.10, ATOM: 0.
 
 // Uurcheck: elk uur kijken of er iets gebeurt (kost geen AI). Zo ja: een voorzitting bekijkt de kansen
 // (één goedkope AI-aanroep) en besluit pas daarna of er een echte zitting komt.
-// Mijn advies: persoonlijk advies voor echt geld (Hamerslag voert zelf nooit iets uit met echt geld).
+// Mijn advies: persoonlijk advies voor echt geld. Hamerslag plaatst alleen een order als jij in de app op
+// 'Uitvoeren' drukt (en Uitvoeren in je profiel aan staat), alleen crypto op Bitvavo, en binnen deze grenzen.
 export const ADVIES = {
   model: env('MODEL_ADVIES', 'claude-sonnet-5-5'),   // echt geld: het betere model, ± 3 cent per advies
   effort: 'medium',                                  // en wat langer nadenken dan de zittingen
@@ -120,6 +121,14 @@ export const ADVIES = {
   maxSeintjesPerDag: 3,                              // automatische adviezen (harde daling, sterke trade van het parlement)
   dalingAlarm: -0.10,                                // seintje als iets wat je hebt in 24 uur 10% of meer zakt
   sterkeMeerderheid: 8,                              // seintje als het parlement met 8 of meer van de 10 stemmen handelt
+  // Uitvoeren (na jouw akkoord). Max per order en per week kun je in je profiel lager of hoger zetten.
+  maxPerOrder: 500,                                  // euro per order
+  maxPerWeek: 1000,                                  // euro aan aankopen per 7 dagen
+  maxPerMunt: 0.25,                                  // nooit meer dan 25% van je beleggingsgeld in één munt
+  koersMarge: 0.03,                                  // niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog
+  voorstelUren: 3,                                   // zo lang kun je op Uitvoeren drukken
+  akkoordMinuten: 90,                                // na je akkoord moet de order binnen deze tijd geplaatst zijn, anders vervalt hij
+  operatorId: Number(env('BITVAVO_OPERATOR_ID', '1001')),   // verplicht bij Bitvavo: een vast nummer voor 'deze bot'
 };
 
 export const ZITTING = {

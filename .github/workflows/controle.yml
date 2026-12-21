@@ -19,7 +19,7 @@ jobs:
         run: node check.js
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          BITVAVO_KEY: ${{ secrets.BITVAVO_KEY }}           # alleen lezen (Mijn advies)
+          BITVAVO_KEY: ${{ secrets.BITVAVO_KEY }}           # Mijn advies (+ Uitvoeren na jouw akkoord; nooit opnemen)
           BITVAVO_SECRET: ${{ secrets.BITVAVO_SECRET }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

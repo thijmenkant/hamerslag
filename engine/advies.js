@@ -1,8 +1,10 @@
 // Mijn advies: persoonlijk beleggingsadvies voor ECHT geld (Bitvavo en je broker).
-// Hamerslag voert zelf nooit iets uit met echt geld: jij leest het advies en drukt zelf op de knop.
+// Hamerslag doet niets met echt geld zonder jouw tik: staat 'Uitvoeren' aan in je profiel, dan krijg je bij
+// een koop- of verkoopadvies voor crypto een knop, en pas na jouw akkoord plaatst de motor de order (uitvoeren.js).
 //
 // Elke 5 minuten (in de nieuwscheck, kost geen AI tenzij er iets te beantwoorden is):
-//   1. je echte bezit bijwerken (Bitvavo, alleen lezen + wat je zelf invulde voor je broker)
+//   0. orders die jij goedkeurde uitvoeren (na alle controles)
+//   1. je echte bezit bijwerken (Bitvavo + wat je zelf invulde voor je broker)
 //   2. vragen uit de app beantwoorden (Sonnet, denkt wat langer na want het gaat om echt geld)
 //   3. seintjes: stop-loss of doel uit een advies geraakt, iets wat je hebt zakt hard,
 //      of het parlement doet een trade met een grote meerderheid → melding (en zo nodig een advies)
@@ -12,6 +14,7 @@ import { assetsUitVraag } from './vraag.js';
 import { fetchBitvavo } from './sources.js';
 import { heeftBitvavo, bitvavoSaldo, bitvavoGeschiedenis, kostprijzen } from './bitvavo.js';
 import { meld } from './bronstatus.js';
+import { maakVoorstellen, voerUit, grenzen } from './uitvoeren.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const r2 = v => Math.round(v * 100) / 100;
@@ -93,7 +96,7 @@ export async function adviesContext({ db, vraag, bezit, profiel, nu = new Date()
   return { tekst: regels.join('\n'), genoemd, markt };
 }
 
-export function adviesPrompt(vraag, context) {
+export function adviesPrompt(vraag, context, uitvoeren = null) {
   return `Je bent een eerlijke, voorzichtige persoonlijke beleggingscoach voor een Nederlandse beginner. Het gaat om ECHT geld. De belegger voert jouw advies zelf uit: crypto op Bitvavo, aandelen en ETF's bij een broker.
 
 ${context}
@@ -105,6 +108,8 @@ REGELS:
 - Pas het advies aan het profiel aan. Nooit meer dan 25% van het totale beleggingsbedrag in één losse munt of één los aandeel; brede ETF's mogen meer. Raad nooit lenen, hefboom of short gaan aan.
 - 'WACHTEN' of 'NIET DOEN' is vaak het beste advies. Zeg dat gerust.
 - Grote bedragen: liever in 2 à 3 delen instappen dan alles tegelijk.
+- 'bedrag' is wat de belegger NU doet: precies één order. Bij gespreid instappen zet je alleen het eerste deel in 'bedrag' en beschrijf je het vervolg in 'hoe'.${uitvoeren ? `
+- De belegger kan een koop of verkoop van crypto op Bitvavo met één tik laten uitvoeren (een market-order van precies 'bedrag' euro; VERKOPEN = alles van die munt). Grenzen: hoogstens ${eur(uitvoeren.perOrder)} per order en ${eur(uitvoeren.perWeek)} per week. Wees daarom extra precies met bedragen.` : ''}
 - Denk aan kosten: Bitvavo rekent ongeveer 0,25% per order; bij een broker vaak een vast bedrag per order.
 - Een stop-loss en koersdoel geef je als prijs in euro, passend bij hoe hard de asset normaal schommelt.
 - Wees eerlijk over de onzekerheid: 'zekerheid' ligt meestal tussen 50 en 70. Een kans van 55% is maar net beter dan kop of munt.
@@ -154,7 +159,8 @@ const kopVan = a => {
 export async function beantwoord({ db, llm, vraag, bezit, profiel, nu = new Date() }) {
   const ctx = await adviesContext({ db, vraag, bezit, profiel, nu });
   const start = llm.verbruik?.usd || 0;
-  const j = await llm.vraagJson(adviesPrompt(vraag, ctx.tekst), { maxTokens: 4000, model: ADVIES.model, effort: ADVIES.effort });
+  const uitv = profiel.uitvoeren === true ? grenzen(profiel, bezit) : null;
+  const j = await llm.vraagJson(adviesPrompt(vraag, ctx.tekst, uitv), { maxTokens: 4000, model: ADVIES.model, effort: ADVIES.effort });
   const antwoord = { ...controleerAdvies(j, ctx), kop: null, kostenUsd: r2(((llm.verbruik?.usd || 0) - start) * 1e4) / 1e4 };
   antwoord.kop = kopVan(antwoord);
   return antwoord;
@@ -170,11 +176,17 @@ async function boekKosten(db, usd) {
 }
 
 // ---------- 3. De check (elke 5 minuten) ----------
-export async function adviesCheck({ db, llm, push, nu = new Date(), ...bezitOpties } = {}) {
+export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOpties = {}, ...bezitOpties } = {}) {
   if (!db.laadProfiel) return {};
   const wacht = await db.wachtendeAdviezen();
   const { data: bezit, profiel } = await verversBezit({ db, nu, ...bezitOpties });
-  const uit = { beantwoord: [], seintjes: [] };
+  const uit = { beantwoord: [], seintjes: [], orders: [], voorstellen: [] };
+
+  // Eerst: orders die jij goedkeurde (dat is het meest tijdgevoelig)
+  try {
+    uit.orders = await voerUit({ db, push, bezit, profiel, nu, ...uitvoerOpties });
+    if (uit.orders.some(o => o.status === 'uitgevoerd')) await db.zetMijnBezit(bezit);   // aankoopprijzen straks opnieuw uitrekenen
+  } catch (e) { log('⚠ uitvoeren mislukt:', e.message); }
   const staat = await db.loadState().catch(() => null);
   const budgetOp = !!staat?.kosten?.gestopt;
 
@@ -189,10 +201,13 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), ...bezitOpti
       await db.updateAdvies(v.id, { status: 'klaar', antwoord: a, behandeld_at: nu.toISOString() });
       await boekKosten(db, a.kostenUsd);
       uit.beantwoord.push({ id: v.id, kop: a.kop });
+      let knop = [];
+      try { knop = (await maakVoorstellen({ db, advies: v, antwoord: a, bezit, profiel, nu })).filter(o => o.status === 'voorstel'); uit.voorstellen.push(...knop); }
+      catch (e) { log('⚠ voorstel maken mislukt:', e.message); }
       log(`ADVIES "${v.vraag}": ${a.kop} (${a.zekerheid ?? '?'}% zeker)`);
       // Een seintje over een trade van het parlement blijft stil als het advies 'wachten' of 'houden' is; een harde daling meldt altijd
       const stil = v.soort === 'seintje' && /^Het parlement/.test(v.vraag) && a.acties.every(x => ['WACHTEN', 'NIET DOEN', 'HOUDEN'].includes(x.actie));
-      if (!stil) await push?.({ titel: v.soort === 'seintje' ? `Seintje: ${a.kop}` : `Je advies: ${a.kop}`, tekst: a.kort, url: './#advies', prio: v.soort === 'seintje' ? 4 : 3, db });
+      if (!stil) await push?.({ titel: v.soort === 'seintje' ? `Seintje: ${a.kop}` : `Je advies: ${a.kop}`, tekst: knop.length ? `${a.kort} Tik om uit te voeren of af te wijzen.` : a.kort, url: './#advies', prio: v.soort === 'seintje' ? 4 : 3, db });
     } catch (e) {
       log('⚠ advies mislukt:', e.message);
       await db.updateAdvies(v.id, { status: 'fout', reden: String(e.message).slice(0, 300), behandeld_at: nu.toISOString() }).catch(() => {});

@@ -40,15 +40,17 @@ export async function controle({ fetchFn = fetch, log = console.log } = {}) {
     if (env(n)) goed(`${n} is ingesteld (${wat})`);
     else verplicht ? fout(`${n} ontbreekt (${wat})`, secret(n)) : let_op(`${n} ontbreekt (${wat})`, secret(n));
   }
-  // Mijn advies: Bitvavo (alleen lezen)
+  // Mijn advies: Bitvavo. Lezen is genoeg voor advies; 'Handelen' is nodig voor de knop Uitvoeren. Opnemen nooit.
   if (env('BITVAVO_KEY') && env('BITVAVO_SECRET')) {
     const { bitvavoSaldo, bitvavoLees } = await import('./bitvavo.js');
-    try { const s = await bitvavoSaldo(); goed(`Bitvavo gekoppeld (alleen lezen): ${s.length} saldi`); }
-    catch (e) { fout(`Bitvavo-sleutel werkt niet: ${e.message}`, 'maak in Bitvavo (Instellingen → API) een nieuwe sleutel met alleen "Inzien" en zet hem opnieuw als BITVAVO_KEY en BITVAVO_SECRET'); }
-    // Open orders opvragen mag alleen met handelsrechten. Lukt dat, dan kan de sleutel meer dan nodig is.
-    try { await bitvavoLees('/v2/ordersOpen?market=BTC-EUR'); fout('Je Bitvavo-sleutel mag HANDELEN: dat is niet nodig en onveilig', 'verwijder deze sleutel in Bitvavo en maak een nieuwe met alleen "Inzien" (geen handelen, geen opnemen)'); }
-    catch { /* geweigerd = goed: alleen lezen */ }
-  } else let_op('Bitvavo niet gekoppeld: Mijn advies kent je echte bezit niet', 'optioneel: maak in Bitvavo een API-sleutel met alleen "Inzien" en zet hem als geheim BITVAVO_KEY en BITVAVO_SECRET');
+    try { const s = await bitvavoSaldo(); goed(`Bitvavo gekoppeld: ${s.length} saldi`); }
+    catch (e) { fout(`Bitvavo-sleutel werkt niet: ${e.message}`, 'maak in Bitvavo (Instellingen → API) een nieuwe sleutel ("Inzien", en "Handelen" als je Uitvoeren wilt; NOOIT "Opnemen") en zet hem opnieuw als BITVAVO_KEY en BITVAVO_SECRET'); }
+    // Open orders opvragen mag alleen met handelsrechten.
+    let handelen = false;
+    try { await bitvavoLees('/v2/ordersOpen?market=BTC-EUR'); handelen = true; } catch { /* alleen lezen */ }
+    handelen ? goed('Bitvavo-sleutel mag handelen: de knop Uitvoeren werkt (alleen na jouw akkoord). Controleer in Bitvavo dat "Opnemen" UIT staat.')
+      : let_op('Bitvavo-sleutel mag alleen lezen: advies werkt, de knop Uitvoeren niet', 'wil je Uitvoeren gebruiken? Maak in Bitvavo een sleutel met "Inzien" + "Handelen" (NIET "Opnemen") en vervang BITVAVO_KEY en BITVAVO_SECRET');
+  } else let_op('Bitvavo niet gekoppeld: Mijn advies kent je echte bezit niet', 'maak in Bitvavo een API-sleutel ("Inzien", en "Handelen" voor de knop Uitvoeren; NOOIT "Opnemen") en zet hem als geheim BITVAVO_KEY en BITVAVO_SECRET');
   if (!env('SEC_CONTACT')) let_op('SEC_CONTACT ontbreekt: de officiële SEC-meldingen worden overgeslagen', 'zet je e-mailadres als Variable "SEC_CONTACT" (de SEC vraagt een contactadres van wie hun gratis bron gebruikt)');
   if (!env('APP_URL')) let_op('APP_URL ontbreekt: een tik op een melding opent dan niet je app', 'zet de link van je app als Variable "APP_URL" (Settings → Secrets and variables → Actions → Variables)');
 

@@ -1,5 +1,5 @@
 import { avatarUrl } from './avatar.js';
-import { laad, abonneer, isLive, session, login, bronnenVoorRonde, laadRonde, stelVraag, laadVragen, laadNu, bewaarAbonnement, verwijderAbonnement, laadAdvies, stelAdviesVraag, bewaarProfiel } from './data.js';
+import { laad, abonneer, isLive, session, login, bronnenVoorRonde, laadRonde, stelVraag, laadVragen, laadNu, bewaarAbonnement, verwijderAbonnement, laadAdvies, stelAdviesVraag, bewaarProfiel, beslisOpdracht } from './data.js';
 import { Speler } from './player.js';
 
 // ---------- helpers ----------
@@ -1123,12 +1123,31 @@ function renderBronnen() {
 
 // ---------- MIJN ADVIES (echt geld) ----------
 // Vragen stellen, je echte bezit (Bitvavo + broker), je profiel en hoe betrouwbaar het parlement tot nu toe is.
-// Hamerslag voert zelf nooit iets uit met echt geld.
+// Uitvoeren: staat het aan in je profiel, dan krijg je bij koop/verkoop van crypto een knop. Pas na jouw tik plaatst de motor de order.
 let A = null, advBezig = false, advTimer = null, profielOpen = false;
 const ACTIE_KLEUR = { KOPEN: 'up', BIJKOPEN: 'up', VERKOPEN: 'dn', 'DEELS VERKOPEN': 'dn', HOUDEN: '', WACHTEN: '', 'NIET DOEN': '' };
 const RISICO = [['voorzichtig', 'Voorzichtig', 'liever weinig schommeling'], ['gemiddeld', 'Gemiddeld', 'wat schommeling is prima'], ['avontuurlijk', 'Avontuurlijk', 'kan grote schommelingen aan']];
 const HORIZON = ['minder dan 1 jaar', '1-3 jaar', '3-5 jaar', '5+ jaar'];
-const advOpen = () => (A?.adviezen || []).some(a => a.status === 'wacht' || a.status === 'bezig');
+const advOpen = () => (A?.adviezen || []).some(a => a.status === 'wacht' || a.status === 'bezig') || (A?.opdrachten || []).some(o => o.status === 'akkoord' || o.status === 'bezig');
+const tijdNL = t => new Date(t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+const opdrWat = o => o.kant === 'koop' ? `Koop ${eur(o.bedrag, 0)} ${o.asset}` : o.alles ? `Verkoop al je ${o.asset}` : `Verkoop ${eur(o.bedrag, 0)} ${o.asset}`;
+function opdrachtBlok(o) {
+  if (!o) return '';
+  const verlopen = o.status === 'voorstel' && new Date(o.geldig_tot) < new Date();
+  const r = o.resultaat || {};
+  const regel = (cls, tekst) => `<div class="adv-opdr ${cls}"><div>${tekst}</div></div>`;
+  if (o.status === 'voorstel' && !verlopen) return `<div class="adv-opdr open">
+    <div><b>${esc(opdrWat(o))}</b><span>op Bitvavo · market-order · knop geldig tot ${tijdNL(o.geldig_tot)}</span>${o.reden ? `<span class="mut">${esc(o.reden)}</span>` : ''}</div>
+    <div class="adv-opdr-knop"><button type="button" class="nee" data-opdr="${o.id}" data-ja="0">Afwijzen</button><button type="button" class="ja" data-opdr="${o.id}" data-ja="1" data-wat="${esc(opdrWat(o))}">Uitvoeren</button></div></div>`;
+  if (verlopen || o.status === 'verlopen') return regel('mut', `${esc(opdrWat(o))}: verlopen. Vraag opnieuw advies als je het nog wilt.`);
+  if (o.status === 'vervangen') return regel('mut', `${esc(opdrWat(o))}: vervangen door een nieuwer advies.`);
+  if (o.status === 'afgewezen') return regel('mut', `${esc(opdrWat(o))}: afgewezen.`);
+  if (o.status === 'akkoord') return regel('wacht', `<span class="dot red"></span><b>${esc(opdrWat(o))}</b>: akkoord. Hamerslag plaatst de order binnen ± 5 à 15 minuten (na een laatste controle).`);
+  if (o.status === 'bezig') return regel('wacht', `<span class="dot red"></span><b>${esc(opdrWat(o))}</b>: order wordt nu geplaatst…`);
+  if (o.status === 'uitgevoerd') return regel('ok', `✓ <b>${o.kant === 'koop' ? 'Gekocht' : 'Verkocht'}</b>: ${nf(r.aantal || 0, r.aantal < 1 ? 6 : 4)} ${esc(o.asset)} voor ${eur(r.eur || 0)}${r.gemPrijs ? ` (${prijs(r.gemPrijs)} per stuk${r.kosten ? `, kosten ${eur(r.kosten)}` : ''})` : ''} · ${tijdNL(o.uitgevoerd_at || o.t)}`);
+  if (o.status === 'onzeker') return regel('fout', `⚠ <b>${esc(opdrWat(o))}</b>: onbekend of dit gelukt is. Kijk in de Bitvavo-app. ${esc(o.reden || '')}`);
+  return regel('fout', `<b>${esc(opdrWat(o))}</b>: niet uitgevoerd. ${esc(o.reden || '')}`);
+}
 const koersNu = sym => prijzen[sym] ?? A?.bezit?.posities?.find(p => p.sym === sym)?.prijs ?? null;
 const bitvavoLink = sym => `https://bitvavo.com/nl/${encodeURIComponent(String(sym).toLowerCase())}/koers`;
 
@@ -1139,19 +1158,21 @@ async function openAdvies() {
   clearTimeout(advTimer);
   const peil = async () => {
     if ((location.hash || '#home') !== '#advies') return;
-    if (!document.hidden && !profielOpen) { try { const oud = JSON.stringify(A.adviezen); A = await laadAdvies(); if (JSON.stringify(A.adviezen) !== oud) renderAdvies(); } catch {} }
+    if (!document.hidden && !profielOpen) { try { const oud = JSON.stringify([A.adviezen, A.opdrachten]); A = await laadAdvies(); if (JSON.stringify([A.adviezen, A.opdrachten]) !== oud) renderAdvies(); } catch {} }
     advTimer = setTimeout(peil, advOpen() ? 10000 : 60000);
   };
   advTimer = setTimeout(peil, advOpen() ? 10000 : 60000);
 }
 
-function adviesActie(x) {
+function adviesActie(x, a, i) {
+  const o = (A.opdrachten || []).filter(o => o.advies_id === a?.id && o.actie_nr === i).sort((p, q) => q.id - p.id)[0];
   const nu = koersNu(x.asset), sinds = nu && x.prijsBijAdvies ? nu / x.prijsBijAdvies - 1 : null;
   const waar = x.waar === 'Bitvavo' ? `<a href="${bitvavoLink(x.asset)}" target="_blank" rel="noopener">op Bitvavo ↗</a>` : 'bij je broker';
   return `<div class="adv-actie">
     <div class="adv-a-kop"><span class="adv-badge ${ACTIE_KLEUR[x.actie] ?? ''}">${esc(x.actie)}</span><b>${x.bedrag ? eur(x.bedrag, 0) + ' ' : ''}${esc(x.asset || '')}</b><span class="mut">${x.asset && x.actie !== 'NIET DOEN' ? waar : ''}</span></div>
     ${x.hoe ? `<p>${esc(x.hoe)}${x.termijn ? ` · ${esc(x.termijn)}` : ''}</p>` : ''}
     ${x.stopLoss || x.doel || sinds != null ? `<div class="adv-grenzen">${x.stopLoss ? `<span>Stop-loss <b>${prijs(x.stopLoss)}</b></span>` : ''}${x.doel ? `<span>Doel <b>${prijs(x.doel)}</b></span>` : ''}${sinds != null ? `<span>Sinds advies <b class="${sinds >= 0 ? 'up' : 'dn'}">${pct(sinds, 1)}</b></span>` : ''}</div>` : ''}
+    ${opdrachtBlok(o)}
   </div>`;
 }
 function adviesKaart(a, open) {
@@ -1162,9 +1183,9 @@ function adviesKaart(a, open) {
   return `<details class="card adv" ${open ? 'open' : ''}><summary class="card-b">
     <div class="adv-vraag">${seintje ? '<span class="adv-sein">Seintje</span>' : ''}<span>${esc(a.vraag)}</span><small>${geleden(a.t)}</small></div>
     <div class="adv-kop"><b>${esc(k.kop || 'Advies')}</b>${k.zekerheid ? `<span class="adv-zeker"><i style="width:${k.zekerheid}%"></i><em>${k.zekerheid}% zeker</em></span>` : ''}</div>
-    <p class="adv-kort">${esc(k.kort)}</p></summary>
+    <p class="adv-kort">${esc(k.kort)}</p>${(A.opdrachten || []).some(o => o.advies_id === a.id && o.status === 'voorstel' && new Date(o.geldig_tot) > new Date()) ? '<span class="adv-sein knop">Wacht op jouw akkoord</span>' : ''}</summary>
     <div class="card-b adv-body">
-      ${(k.acties || []).map(adviesActie).join('')}
+      ${(k.acties || []).map((x, i) => adviesActie(x, a, i)).join('')}
       ${k.waarom?.length ? `<h4>Waarom</h4><ul>${k.waarom.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       ${k.parlement ? `<h4>Het parlement</h4><p>${esc(k.parlement)}</p>` : ''}
       ${k.risico ? `<h4>Wat kan er misgaan</h4><p>${esc(k.risico)}</p>` : ''}
@@ -1177,7 +1198,7 @@ function bezitKaart() {
   const status = !b ? 'Je bezit verschijnt hier binnen 5 minuten na het koppelen.'
     : bv?.aan === false ? 'Bitvavo is niet gekoppeld. Zie de uitleg hieronder, of vul je bezit zelf in bij je profiel.'
     : bv?.ok === false ? `Bitvavo gaf een fout: ${esc(bv.fout || '')}. Je ziet de laatst bekende stand.`
-    : `Bitvavo bijgewerkt ${geleden(bv?.t || b.t)} · alleen lezen`;
+    : `Bitvavo bijgewerkt ${geleden(bv?.t || b.t)}${A.profiel?.uitvoeren ? " · Uitvoeren aan" : " · alleen lezen"}`;
   const pos = b?.posities || [];
   return `<div class="card"><div class="card-h"><h2>Mijn bezit</h2><span class="chip">echt geld</span></div><div class="card-b">
     ${b ? `<div class="adv-tot"><div><b>${eur(b.totaal || 0)}</b><span>totaal</span></div><div><b>${eur(b.belegd || 0)}</b><span>belegd</span></div><div><b>${eur(bv?.eur || 0)}</b><span>vrij op Bitvavo</span></div></div>` : ''}
@@ -1206,6 +1227,11 @@ function profielKaart() {
       <label>Hoe lang kun je het geld missen? <select name="horizon">${HORIZON.map(x => `<option ${p.horizon === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <label>Iets wat de adviseur moet weten <textarea name="notitie" maxlength="300" rows="2" placeholder="bijv. ik spaar voor een huis over 4 jaar">${esc(p.notitie || '')}</textarea></label>
       <label class="adv-check"><input type="checkbox" name="seintjes" ${p.seintjes !== false ? 'checked' : ''}> Stuur me seintjes (harde daling, stop-loss of doel geraakt, sterke trade van het parlement)</label>
+      <fieldset><legend>Uitvoeren via Hamerslag</legend>
+        <label class="adv-check"><input type="checkbox" name="uitvoeren" ${p.uitvoeren === true ? 'checked' : ''}> Geef me een knop <b>Uitvoeren</b> bij koop- en verkoopadvies voor crypto. Pas na mijn tik plaatst Hamerslag de order op Bitvavo.</label>
+        <div class="adv-h-rij twee"><label>Max per order (€) <input name="maxPerOrder" type="number" min="5" step="5" value="${esc(p.maxPerOrder ?? 500)}"></label><label>Max per week (€) <input name="maxPerWeek" type="number" min="5" step="5" value="${esc(p.maxPerWeek ?? 1000)}"></label></div>
+        <p class="mut adv-klein" style="margin:4px 0 0">Altijd: nooit meer dan 25% in één munt, niet uitvoeren als de koers 3% in je nadeel bewoog, en de knop vervalt na 3 uur. Uitzetten = noodstop: alles wat nog openstaat vervalt. Nodig: een Bitvavo-sleutel met "Inzien" + "Handelen" (nooit "Opnemen").</p>
+      </fieldset>
       <fieldset><legend>Bezit bij je broker (aandelen, ETF's)</legend><p class="mut adv-klein" style="margin:0 0 6px">Bitvavo komt er vanzelf bij. Vul hier in wat je ergens anders hebt.</p><div id="handLijst">${h.map(rij).join('')}</div><button type="button" class="adv-plus" id="handPlus">+ Regel erbij</button></fieldset>
       <button class="btn" type="submit">Profiel bewaren</button><span class="adv-klein" id="profielMelding"></span>
     </form></details>`;
@@ -1215,7 +1241,8 @@ function renderAdvies() {
   const lijst = A.adviezen || [];
   $('#v-advies').innerHTML = `
   <h2 class="pagetitle">Mijn advies</h2>
-  <div class="adv-let"><b>Echt geld, dus let op.</b> Dit is advies van AI, geen erkend financieel adviseur. Beleg alleen geld dat je kunt missen. Hamerslag koopt of verkoopt nooit zelf: jij beslist in Bitvavo of bij je broker.</div>
+  <div class="adv-let"><b>Echt geld, dus let op.</b> Dit is advies van AI, geen erkend financieel adviseur. Beleg alleen geld dat je kunt missen. ${A.profiel?.uitvoeren ? 'Hamerslag plaatst alleen een order als jij op <b>Uitvoeren</b> drukt, binnen je grenzen. Aandelen en ETF\'s doe je zelf bij je broker.' : 'Hamerslag koopt of verkoopt niets zelf: jij beslist in Bitvavo of bij je broker. (Wil je een knop Uitvoeren? Zet het aan in je profiel.)'}</div>
+  ${A.opdrachten === null ? '<div class="alarm oranje"><b>Uitvoeren is nog niet klaar</b>Voer in Supabase de nieuwste versie van supabase/schema.sql uit (de tabel opdrachten ontbreekt).</div>' : ''}
   <div class="card vraag"><div class="card-b">
     <div class="vr-kop"><b>Vraag advies</b><span>Over je eigen geld, antwoord binnen ± 5 minuten</span></div>
     <form class="vr-in" id="advForm"><input id="advIn" maxlength="500" placeholder="Ik heb €200, wat zal ik kopen?" aria-label="Vraag voor je advies" autocomplete="off"><button type="submit" ${advBezig ? 'disabled' : ''}>${advBezig ? 'Versturen…' : 'Vraag'}</button></form>
@@ -1228,11 +1255,11 @@ function renderAdvies() {
     ${bezitKaart()}
     ${betrouwbaarKaart()}
     ${profielKaart()}
-    ${A.bezit?.bitvavo?.aan ? '' : `<details class="card"><summary class="card-h"><h2>Bitvavo koppelen</h2><span class="mut" style="font-size:12px">alleen meekijken</span></summary><div class="card-b adv-uitleg"><ol>
+    ${A.bezit?.bitvavo?.aan ? '' : `<details class="card"><summary class="card-h"><h2>Bitvavo koppelen</h2><span class="mut" style="font-size:12px">API-sleutel</span></summary><div class="card-b adv-uitleg"><ol>
       <li>Open Bitvavo → <b>Instellingen → API</b> → nieuwe sleutel.</li>
-      <li>Zet <b>alleen "Inzien"</b> aan. Níet handelen, níet opnemen.</li>
+      <li>Zet <b>"Inzien"</b> aan, en <b>"Handelen"</b> alleen als je de knop Uitvoeren wilt. <b>"Opnemen" nooit.</b></li>
       <li>Zet de sleutel in GitHub (Settings → Secrets → Actions) als <b>BITVAVO_KEY</b> en het geheim als <b>BITVAVO_SECRET</b>.</li>
-      <li>Binnen 5 minuten staat je bezit hier. De controle-taak waarschuwt als de sleutel meer mag dan meekijken.</li></ol></div></details>`}
+      <li>Binnen 5 minuten staat je bezit hier. De controle-taak laat zien of de sleutel mag handelen.</li></ol></div></details>`}
   </div></div>`;
   koppelAdvies();
 }
@@ -1246,6 +1273,15 @@ function koppelAdvies() {
     try { await stelAdviesVraag(tekst); A = await laadAdvies(); advBezig = false; renderAdvies(); $('#advMelding').textContent = 'Verstuurd. Je krijgt een melding zodra het advies klaar is.'; openAdvies(); }
     catch (err) { advBezig = false; e.target.querySelector('button').disabled = false; meld.textContent = 'Versturen lukte niet. Probeer het opnieuw.'; console.error(err); }
   };
+  document.querySelectorAll('[data-opdr]').forEach(b => b.onclick = async () => {
+    const ja = b.dataset.ja === '1';
+    if (ja && !confirm(`${b.dataset.wat} op Bitvavo, met echt geld.\n\nHamerslag controleert de koers en je grenzen nog één keer en plaatst de order binnen ± 5 à 15 minuten. Doorgaan?`)) return;
+    b.parentElement.querySelectorAll('button').forEach(x => x.disabled = true);
+    try { await beslisOpdracht(Number(b.dataset.opdr), ja); }
+    catch (err) { alert(err.message || 'Dat lukte niet.'); }
+    try { A = await laadAdvies(); } catch {}
+    renderAdvies(); if (ja) openAdvies();
+  });
   const pk = $('#profielKaart'); pk.ontoggle = () => { profielOpen = pk.open; };
   const weg = () => document.querySelectorAll('.adv-weg').forEach(b => b.onclick = () => b.parentElement.remove());
   weg();
@@ -1254,7 +1290,8 @@ function koppelAdvies() {
     e.preventDefault();
     const f = e.target, num = v => v === '' ? null : Number(v);
     const handmatig = [...f.querySelectorAll('.adv-h-rij')].map(r => ({ asset: r.querySelector('[name=h-asset]').value.trim().toUpperCase(), aantal: num(r.querySelector('[name=h-aantal]').value), aankoopprijs: num(r.querySelector('[name=h-prijs]').value), waar: 'broker' })).filter(x => x.asset && x.aantal > 0);
-    const data = { inzet: num(f.inzet.value), maandelijks: num(f.maandelijks.value), risico: f.risico.value || null, horizon: f.horizon.value, notitie: f.notitie.value.trim(), seintjes: f.seintjes.checked, handmatig };
+    const data = { inzet: num(f.inzet.value), maandelijks: num(f.maandelijks.value), risico: f.risico.value || null, horizon: f.horizon.value, notitie: f.notitie.value.trim(), seintjes: f.seintjes.checked, uitvoeren: f.uitvoeren.checked, maxPerOrder: num(f.maxPerOrder.value), maxPerWeek: num(f.maxPerWeek.value), handmatig };
+    if (data.uitvoeren && !A.profiel?.uitvoeren && !confirm('Uitvoeren aanzetten?\n\nJe krijgt dan bij koop- en verkoopadvies voor crypto een knop. Druk je op Uitvoeren, dan koopt of verkoopt Hamerslag met ECHT geld op Bitvavo (binnen je grenzen).')) return;
     const m = $('#profielMelding');
     try { await bewaarProfiel(data); A.profiel = data; profielOpen = false; m.textContent = 'Bewaard.'; m.className = 'adv-klein up'; setTimeout(renderAdvies, 900); }
     catch (err) { m.textContent = 'Bewaren lukte niet: ' + (err.message || ''); m.className = 'adv-klein dn'; }
