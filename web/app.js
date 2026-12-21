@@ -314,8 +314,7 @@ function echtStand() {
   const inleg = Number(b.aankoop?.inleg) > 0 ? Number(b.aankoop.inleg) : m?.inleg || Number(A.profiel?.inzet) || null;
   return { pos, eurVrij, waarde, bench, inleg, r: inleg ? waarde / inleg - 1 : null, sinds: m?.t || null, noodrem: !!b.noodrem?.aan };
 }
-// Grafiek: alleen de punten sinds de start met echt geld (daarvoor waren het nepgeld-punten).
-const echtSnaps = () => { if (A?.snapshots) return A.snapshots; const s = echtStand().sinds; return s ? (D.snapshots || []).filter(x => new Date(x.t) >= new Date(s)) : []; };
+const echtSnaps = () => A?.snapshots || A?.bezit?.grafiek || [];   // je echte geld: elk uur een punt in mijn_bezit (de tabel snapshots is het nepgeld)
 const openVoorstellen = () => (A?.opdrachten || []).filter(o => o.status === 'voorstel' && new Date(o.geldig_tot) > new Date());
 const wachtKaart = (open = openVoorstellen()) => { return open.length ? `<div class="card echt-wacht"><div class="card-h"><h2>Wacht op jou <span class="pill">${open.length}</span></h2><span class="mut" style="font-size:12px">pas na jouw tik koopt Hamerslag</span></div><div class="card-b">${open.map(opdrachtBlok).join('')}</div></div>` : ''; };
 const noodremBalk = s => s.noodrem ? `<div class="alarm rood"><b>Noodrem staat aan</b><span>Je geld staat meer dan 15% onder je inleg. Het parlement koopt niets tot het boven −10% herstelt. Verkopen en advies vragen kan wel.</span></div>` : '';

@@ -126,6 +126,18 @@ GitHub → **Actions** → **Hamerslag uurcheck** → **Run workflow**. Dat star
 
 ---
 
+## De verkenner (eerst rekenen, dan pas debatteren)
+
+Vóór elke vaste zitting en spoedzitting rekent de verkenner (gewone code, gratis) of er een kans is. Hij bekijkt trend (50- en 200-daags gemiddelde), momentum, dag-RSI en nieuws, en maakt per idee een rekensom:
+**verwachte opbrengst = kans × doel − (1 − kans) × stop − 0,5% kosten**. De kans is hoe vaak het doel in de afgelopen 2 jaar eerder kwam dan de stop, bij dezelfde trend (doel altijd 2× de stop). Haiku leest alleen het nieuws en mag de kans hooguit 15 punten verschuiven.
+- Geen positieve rekensom → geen debat en geen stemmen. Elk tegengehouden idee wordt bewaard en na 3 dagen nagekeken (tabel `ideeen`): zo zien we of het filter te streng is.
+- **Trendregel:** stijgende trend → het voorstel gaat door, tenzij 6 van 10 traders tegen stemmen. Gebroken trend van iets in bezit → verkopen, met dezelfde regel.
+- **Twee stemrondes:** eerst 5 traders (elke zitting een andere groep). Kan de uitslag niet meer veranderen, dan stemmen de andere 5 niet.
+- Traders stemmen op de rekensom en noemen een kans; die wordt nagekeken (`kalibratie` in de staat).
+- Niet heen en weer: binnen 24 uur niet dezelfde asset kopen en weer verkopen (de stop-loss mag altijd).
+- Jouw eigen vraag gaat niet door de verkenner.
+- **Echt geld:** de zitting handelt altijd met nepgeld (de proef). Staat in je profiel 'parlement' aan, dan krijg je een aangenomen besluit óók als knop voor je echte geld (naar verhouding, binnen het plan). De kern (BTC/ETH) loopt los daarvan zodra Uitvoeren aan staat.
+
 ## Het debat
 
 Het debat bestaat uit delen, met Voorzitter Eva in haar eigen AI-aanroep (Haiku 5.5, om kosten te sparen):
@@ -277,6 +289,7 @@ node test/extrabronnen.js       # nieuws per aandeel, cijferkalender, SEC, FRED 
 node test/advies.js             # Mijn advies: Bitvavo-handtekening, aankoopprijzen, advies en seintjes
 node test/uitvoeren.js          # Uitvoeren: voorstel → akkoord → order, grenzen, koerscheck, noodstop, fouten
 node test/echtgeld.js           # Echt geld: kern, risicobewaker, signalen, noodrem, maatstaf, zitting → voorstel → order + stop-loss
+node test/verkenner.js          # Verkenner: rekensom, geen debat zonder kans, trendregel, twee stemrondes, gemiste kansen
 node test/kosten.js             # Kostenmeter: per onderdeel, nieuwe maand, stop zittingen op €18, alles op €20
 ```
 

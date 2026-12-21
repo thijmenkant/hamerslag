@@ -50,10 +50,14 @@ const open = new Date('2026-11-24T16:00:00Z');   // dinsdag, beurs open
   const groot = voerUit({ actie: 'SHORT', asset: 'SPY', bedrag: 500 }, st, p, open);
   assert.ok(groot.ok && groot.bedrag <= 1000 * 0.15 - 99 + 1, `begrensd op 15% (${groot.bedrag})`);
   // dekken met winst
+  // niet heen en weer binnen 24 uur (behalve het vangnet)
+  assert.match(voerUit({ actie: 'DEKKEN', asset: 'SPY', bedrag: Infinity }, st, lager, open).reden, /24 uur/);
+  st.laatsteActie.SPY.t = new Date(open.getTime() - 25 * 3600e3).toISOString();   // alsof de short gisteren geopend is
   const cashVoor = st.cash;
   const d = voerUit({ actie: 'DEKKEN', asset: 'SPY', bedrag: Infinity }, st, lager, open);
   assert.ok(d.ok && !st.shorts.SPY && st.cash > cashVoor + 160, 'gedekt met winst');
   // stop-loss op een short: koers +9% → automatisch gedekt
+  delete st.laatsteActie.SPY;   // een dag later
   voerUit({ actie: 'SHORT', asset: 'SPY', bedrag: 100 }, st, p, open);
   const v = vangnetten(st, { SPY: 654, QQQ: 500 }, open);
   assert.equal(v.length, 1); assert.equal(v[0].soort, 'short'); assert.equal(v[0].reden, 'stop-loss'); assert.equal(v[0].actie, 'DEKKEN');

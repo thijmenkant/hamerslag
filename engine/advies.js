@@ -15,8 +15,8 @@ import { assetsUitVraag } from './vraag.js';
 import { fetchBitvavo } from './sources.js';
 import { heeftBitvavo, bitvavoSaldo, bitvavoGeschiedenis, kostprijzen, nettoInleg } from './bitvavo.js';
 import { meld } from './bronstatus.js';
-import { maakVoorstellen, voerUit, grenzen, naControle } from './uitvoeren.js';
-import { echtAan, kernCheck, echtBijhouden } from './echtgeld.js';
+import { maakVoorstellen, voerUit, grenzen, naControle, magUitvoeren } from './uitvoeren.js';
+import { kernCheck, echtBijhouden } from './echtgeld.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const r2 = v => Math.round(v * 100) / 100;
@@ -162,7 +162,7 @@ const kopVan = a => {
 export async function beantwoord({ db, llm, vraag, bezit, profiel, nu = new Date() }) {
   const ctx = await adviesContext({ db, vraag, bezit, profiel, nu });
   const start = llm.verbruik?.usd || 0;
-  const uitv = profiel.uitvoeren === true ? { ...grenzen(profiel), plan: echtAan(profiel, bezit) } : null;
+  const uitv = profiel.uitvoeren === true ? { ...grenzen(profiel), plan: magUitvoeren(profiel, bezit) } : null;
   const j = await llm.vraagJson(adviesPrompt(vraag, ctx.tekst, uitv), { maxTokens: 4000, model: ADVIES.model, effort: ADVIES.effort, onderdeel: 'advies' });
   const antwoord = { ...controleerAdvies(j, ctx), kop: null, kostenUsd: r2(((llm.verbruik?.usd || 0) - start) * 1e4) / 1e4 };
   antwoord.kop = kopVan(antwoord);
@@ -190,9 +190,9 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOptie
     try { uit.stops = await naControle({ db, push, nu, prijsVan, ...(uitvoerOpties.status ? { status: uitvoerOpties.status } : {}) }); } catch (e) { log('⚠ nacontrole mislukt:', e.message); }
   }
   // Echt geld: maatstaf, noodrem, grafiek, weekoverzicht en de kern (Bitcoin/Ethereum volgens plan)
-  if (echtAan(profiel, bezit)) {
+  if (magUitvoeren(profiel, bezit)) {   // de kern (BTC/ETH), de maatstaf, de noodrem en het weekoverzicht: altijd als Uitvoeren aan staat
     try { Object.assign(uit, await echtBijhouden({ db, push, bezit, profiel, nu })); } catch (e) { log('⚠ echt geld bijhouden mislukt:', e.message); }
-    try { uit.kern = await kernCheck({ db, push, bezit, profiel, nu }); } catch (e) { log('⚠ kern mislukt:', e.message); }
+    if (profiel.kern !== false) try { uit.kern = await kernCheck({ db, push, bezit, profiel, nu }); } catch (e) { log('⚠ kern mislukt:', e.message); }
     await db.zetMijnBezit(bezit);
   }
   const staat = await db.loadState().catch(() => null);

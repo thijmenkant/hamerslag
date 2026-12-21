@@ -60,7 +60,8 @@ const llmNiets = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('ge
   // maatstaf gestart op de inleg uit de geschiedenis (€3.000), grafiekpunt gezet
   const b = db.data.mijnBezit;
   assert.equal(b.maatstaf.inleg, 3000); assert.ok(Math.abs(b.maatstaf.units.BTC - 3000 * 0.65 / 80000) < 1e-12);
-  assert.equal(db.data.snapshots.length, 1); assert.equal(db.data.snapshots[0].value, 3000); assert.equal(db.data.snapshots[0].bench, 3000);
+  assert.equal(b.grafiek.length, 1); assert.equal(b.grafiek[0].value, 3000); assert.equal(b.grafiek[0].bench, 3000);
+  assert.equal(db.data.snapshots.length, 0, 'de grafiek van je echte geld staat apart (snapshots = nepgeld)');
   // 5 minuten later: geen dubbele voorstellen
   await adviesCheck({ db, llm: llmNiets, push, nu: na(5), ...opties(ref) });
   assert.equal(db.data.opdrachten.length, 2);
@@ -121,7 +122,7 @@ const llmNiets = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('ge
   assert.ok(meldingen.length >= n);
 }
 
-// ---------- een hele zitting met echt geld: aangenomen = een voorstel voor jou, geen trade ----------
+// ---------- een zitting: het parlement handelt met nepgeld (de proef), en vraagt jou: wil je dit ook? ----------
 {
   const db = geheugenDb();
   db.data.profiel = { inzet: 3000, uitvoeren: true, parlement: true, maxPerOrder: 500, maxPerWeek: 1000 };
@@ -145,8 +146,8 @@ const llmNiets = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('ge
       this.verbruik.calls++;
       if (prompt.includes('TAAK 1')) { ctxGezien = prompt; return { voorstellen: [
         { id: 'sven', actie: 'KOOP', asset: 'SOL', bedrag: 120, overtuiging: 8, uitleg: 'SOL hard gezakt, angst extreem [B3].', bronnen: ['B3'], stop: 8, doel: 12 },
-        { id: 'lisa', actie: 'KOOP', asset: 'BTC', bedrag: 100, overtuiging: 9, uitleg: 'BTC [B1].', bronnen: ['B1'] },
-        { id: 'noor', actie: 'KOOP', asset: 'BTC', bedrag: 100, overtuiging: 9, uitleg: 'BTC [B1].', bronnen: ['B1'] },
+        { id: 'lisa', actie: 'KOOP', asset: 'SOL', bedrag: 120, overtuiging: 9, uitleg: 'SOL [B3].', bronnen: ['B3'], stop: 8, doel: 12 },
+        { id: 'noor', actie: 'KOOP', asset: 'BTC', bedrag: 100, overtuiging: 6, uitleg: 'BTC [B1].', bronnen: ['B1'] },
         { id: 'femke', actie: 'KOOP', asset: 'AAPL', bedrag: 100, overtuiging: 7, uitleg: 'Apple [B4].', bronnen: ['B4'] },
         { id: 'mark', actie: 'SHORT', asset: 'ETH', bedrag: 100, overtuiging: 7, uitleg: 'ETH [B2].', bronnen: ['B2'] },
       ] }; }
@@ -157,24 +158,26 @@ const llmNiets = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('ge
     },
   };
   const r = await ronde({ db, bronnen, llm, beurtPauze: 0, nu, push, extraBronnen: null, dividendData: async () => ({}), bitvavoKoersen: async () => ({ BTC: {}, ETH: {}, SOL: {} }) });
-  assert.ok(ctxGezien.includes('ECHTE PORTEFEUILLE (Bitvavo)') && ctxGezien.includes('KERN (volgt het plan') && !ctxGezien.includes('nepgeld'), 'de traders zien je echte geld en het plan');
-  assert.equal(r.uitkomst, 'VOORGELEGD');
+  assert.ok(!ctxGezien.includes('ECHTE PORTEFEUILLE'), 'de traders debatteren over het nepgeld');
+  assert.equal(r.uitkomst, 'UITGEVOERD');
+  assert.equal(db.data.trades.length, 1, 'nepgeld-trade: de proef');
+  assert.equal(db.data.trades[0].bedrag, 120);
+  assert.equal(db.data.snapshots.length, 1, 'nepgeld-grafiekpunt');
+  // hetzelfde besluit voor je echte geld: 12% van het nepgeld = 12% van €3.000 = €360, maar SOL mag max 10% (€300)
   const o = db.data.opdrachten[0];
-  assert.equal(o.soort, 'actief'); assert.equal(o.asset, 'SOL'); assert.equal(o.kant, 'koop'); assert.equal(o.bedrag, 120); assert.equal(o.bron, 'Parlement 8/10');
+  assert.equal(o.soort, 'actief'); assert.equal(o.asset, 'SOL'); assert.equal(o.kant, 'koop'); assert.equal(o.bedrag, 300); assert.equal(o.bron, 'Parlement 8/10');
+  assert.match(o.reden, /Verlaagd van €360/);
   assert.equal(o.stop, 92); assert.equal(o.doel, 116, 'doel minstens 2× de stop (8% → 16%)');
   assert.ok(o.signalen.length >= 2);
-  assert.equal(db.data.trades.length, 0, 'geen nepgeld-trade');
-  assert.equal(db.data.snapshots.length, 0, 'geen nepgeld-grafiekpunt');
-  assert.ok(meldingen.some(m => m.titel === 'Parlement wil: koop €120 SOL' && m.url === './#advies'));
-  const uitslag = db.data.messages.find(m => m.phase === 'uitslag');
-  assert.match(uitslag.text, /Voorgelegd aan de eigenaar: koop €120 SOL \(stop-loss €92, doel €116\)/);
+  assert.ok(meldingen.some(m => /wil je dit ook\?/.test(m.titel) && m.url === './#advies' && /koop €300 SOL/.test(m.tekst)));
+  assert.ok(db.data.messages.some(m => /Voorgelegd voor je echte geld: koop €300 SOL \(stop-loss €92, doel €116\)/.test(m.text)));
   // jij tikt → de order + een echte stop-loss op Bitvavo
   Object.assign(o, { status: 'akkoord', akkoord_at: na(2).toISOString() });
   const ref = { saldo: [{ sym: 'EUR', aantal: 1350, vrij: 1350 }, { sym: 'BTC', aantal: 0.013125, vrij: 0.013125 }, { sym: 'ETH', aantal: 0.2, vrij: 0.2 }] };
   geplaatst.length = 0; stops.length = 0;
   await voerUit({ db, push, bezit: db.data.mijnBezit, profiel: db.data.profiel, nu: na(6), ...opties(ref).uitvoerOpties });
-  assert.deepEqual(geplaatst.map(x => [x.markt, x.eur]), [['SOL-EUR', 120]]);
-  assert.equal(stops[0].stop, 92); assert.ok(Math.abs(stops[0].aantal - 1.2) < 1e-9);
+  assert.deepEqual(geplaatst.map(x => [x.markt, x.eur]), [['SOL-EUR', 300]]);
+  assert.equal(stops[0].stop, 92); assert.ok(Math.abs(stops[0].aantal - 3) < 1e-9);
 }
 
-console.log('✓ Echt geld: signalen, risicobewaker, kern, maatstaf, noodrem, weekoverzicht, zitting → voorstel → order + stop-loss');
+console.log('✓ Echt geld: signalen, risicobewaker, kern, maatstaf, noodrem, weekoverzicht, zitting (nepgeld) → wil je dit ook? → order + stop-loss');

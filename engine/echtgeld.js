@@ -120,9 +120,9 @@ export function risicobewaker({ bezit, profiel, stand, markt, opdrachten = [], s
 }
 
 // Na een aangenomen stemming: het voorstel voor jou klaarzetten (met bedrag binnen de grenzen, stop en doel)
-export async function parlementOpdracht({ db, voorstel, bedrag, voor, nodig, prijs, bezit, profiel, roundId, signaalLijst = [], nu = new Date() }) {
+export async function parlementOpdracht({ db, voorstel, bedrag, voor, nodig, prijs, bezit, profiel, roundId, signaalLijst = [], bron = null, nu = new Date() }) {
   const stand = standUitBezit(bezit, profiel);
-  const rij = { soort: 'actief', bron: `Parlement ${voor}/10`, round_id: roundId, asset: voorstel.asset, prijs };
+  const rij = { soort: 'actief', bron: bron || `Parlement ${voor}/10`, round_id: roundId, asset: voorstel.asset, prijs };
   if (voorstel.actie === 'KOOP') {
     const r = koopRuimte({ gevraagd: bedrag, sym: voorstel.asset, soort: 'actief', g: grenzen(profiel), gekocht: 0, stand });
     const stopPct = Math.min(0.25, Math.max(0.03, (voorstel.stop || ECHT.stop * 100) / 100));
@@ -210,7 +210,8 @@ export async function echtBijhouden({ db, push, bezit, profiel, nu = new Date() 
   } else if (nr.aan && resultaat > ECHT.noodremUit) bezit.noodrem = { aan: false, t: nu.toISOString() };
   // 3. grafiekpunt (elk uur)
   if (!bezit.laatsteSnapshot || nu - new Date(bezit.laatsteSnapshot) >= 55 * 60e3) {
-    await db.insertSnapshot?.({ t: nu.toISOString(), value: r2(stand.basis), cash: r2(stand.vrijEur), bench });
+    // In je eigen bezit, niet in de tabel snapshots: daar staat de grafiek van het nepgeld (de proef)
+    bezit.grafiek = [...(bezit.grafiek || []), { t: nu.toISOString(), value: r2(stand.basis), cash: r2(stand.vrijEur), bench }].slice(-24 * 120);
     bezit.laatsteSnapshot = nu.toISOString();
   }
   // 4. weekoverzicht: zondag vanaf 10 uur
@@ -225,4 +226,28 @@ export async function echtBijhouden({ db, push, bezit, profiel, nu = new Date() 
     bezit.weekrapport = { datum: t.datum, waarde: r2(stand.basis) };
   }
   return { bench, resultaat };
+}
+
+// ---------- Wil je dit ook? ----------
+// De zitting handelt met nepgeld (de proef). Is een KOOP of VERKOOP aangenomen en staat 'parlement' aan in je profiel,
+// dan maken we hetzelfde besluit klaar voor je echte geld: naar verhouding (10% van het nepgeld = 10% van je Bitvavo-geld),
+// binnen je plan (de risicobewaker) en pas na jouw tik.
+export async function naarEcht({ db, r, voorstel, voor, stemmers = 10, nepWaarde, restNep = 0, bezit, profiel, markten, signaalVan, bitvavoKoersen, roundId, nu = new Date() }) {
+  const stand = standUitBezit(bezit, profiel);
+  const opdrachten = await db.opdrachtenSinds(new Date(nu - 8 * 864e5).toISOString()).catch(() => []);
+  let koersen = null;
+  try { koersen = await bitvavoKoersen?.(); } catch { /* de order controleert het later */ }
+  const bewaker = risicobewaker({ bezit, profiel, stand, markt: markten, opdrachten, signaalVan, bitvavoMarkten: koersen ? new Set(Object.keys(koersen)) : null, nu });
+  const bedrag = r.actie === 'KOOP'
+    ? Math.round((nepWaarde > 0 ? r.bedrag / nepWaarde : 0) * stand.basis / 5) * 5
+    : (stand.munt[r.asset] || 0) * (restNep > 1 ? r.bedrag / (r.bedrag + restNep) : 1);
+  const reden = bewaker(r.actie, r.asset, null, null, false, bedrag);
+  if (reden) return { reden, tekst: `Niet voorgelegd voor je echte geld: ${reden}.` };
+  const prijs = Number(koersen?.[r.asset]?.prijs) || r.prijs;
+  const sig = signaalVan(r.asset, r.actie === 'KOOP' ? 'op' : 'neer');
+  const bron = voorstel.regel ? `Trendregel (${stemmers - voor}/${stemmers} tegen)` : `Parlement ${voor}/${stemmers}`;
+  const o = await parlementOpdracht({ db, voorstel: { ...voorstel, actie: r.actie, asset: r.asset }, bedrag, voor, prijs, bezit, profiel, roundId, signaalLijst: sig, bron, nu });
+  if (!o) return { reden: 'geen ruimte binnen het plan', tekst: 'Niet voorgelegd voor je echte geld: geen ruimte binnen het plan.' };
+  const wat = o.kant === 'koop' ? `koop €${Math.round(o.bedrag)} ${o.asset}` : o.alles ? `verkoop al je ${o.asset}` : `verkoop €${Math.round(o.bedrag)} ${o.asset}`;
+  return { opdracht: o, wat, tekst: `Voorgelegd voor je echte geld: ${wat}${o.stop ? ` (stop-loss €${o.stop}, doel €${o.doel})` : ''}. Pas na jouw tik.${o.reden ? ` ${o.reden}` : ''}` };
 }

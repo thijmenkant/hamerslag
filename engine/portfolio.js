@@ -84,7 +84,21 @@ export function magHandelen(actie, asset, staat, prijzen, nu = new Date(), uitPo
   return null;
 }
 
+// Niet heen en weer handelen: binnen 24 uur niet dezelfde asset kopen en weer verkopen (of andersom).
+// De stop-loss en het winstdoel (vangnet) mogen altijd.
+export function wisselTeSnel(staat, actie, asset, nu = new Date()) {
+  const l = staat.laatsteActie?.[asset];
+  if (!l || nu - new Date(l.t) >= 24 * 3600e3) return null;
+  const tegen = { KOOP: 'VERKOOP', VERKOOP: 'KOOP', SHORT: 'DEKKEN', DEKKEN: 'SHORT' }[actie];
+  return l.actie === tegen ? `${asset} is minder dan 24 uur geleden ${{ KOOP: 'gekocht', VERKOOP: 'verkocht', SHORT: 'geshort', DEKKEN: 'gedekt' }[l.actie]}: niet heen en weer handelen` : null;
+}
 export function voerUit(voorstel, staat, prijzen, nu = new Date()) {
+  if (!voorstel.vangnet) { const w = wisselTeSnel(staat, voorstel.actie, voorstel.asset, nu); if (w) return { ok: false, reden: w }; }
+  const r = voerUitIntern(voorstel, staat, prijzen, nu);
+  if (r.ok) (staat.laatsteActie ||= {})[voorstel.asset] = { actie: voorstel.actie, t: nu.toISOString() };
+  return r;
+}
+function voerUitIntern(voorstel, staat, prijzen, nu) {
   const { actie, asset } = voorstel;
   const reden = magHandelen(actie, asset, staat, prijzen, nu, !!voorstel.uitPot);
   if (reden) return { ok: false, reden };
@@ -183,7 +197,7 @@ export function vangnetten(staat, prijzen, nu = new Date()) {
     p.piek = Math.round(v.piek * 1e4) / 1e4;
     const reden = v.res <= v.stop ? (v.vast ? 'winst vastgezet' : 'stop-loss') : v.res >= v.doel ? 'winstdoel' : null;
     if (!reden) return;
-    const r = voerUit({ actie: soort === 'short' ? 'DEKKEN' : 'VERKOOP', asset, bedrag: Infinity }, staat, prijzen, nu);
+    const r = voerUit({ actie: soort === 'short' ? 'DEKKEN' : 'VERKOOP', asset, bedrag: Infinity, vangnet: true }, staat, prijzen, nu);
     if (r.ok) uit.push({ ...r, reden, resultaat: v.res, soort });
   };
   for (const [asset, p] of Object.entries(staat.positions || {})) if (p.qty > 0) check('long', asset, p, p.qty * (prijzen[asset] ?? 0));

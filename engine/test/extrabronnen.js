@@ -1,5 +1,6 @@
 // Test van de extra bronnen (Finnhub bedrijfsnieuws + cijferkalender, SEC EDGAR, FRED) met een nagebootst internet.
 //   node test/extrabronnen.js
+process.env.VERKENNER = 'nee';   // deze test gaat over het debat zelf (elke trader een voorstel); de verkenner heeft een eigen test
 import assert from 'node:assert/strict';
 Object.assign(process.env, { FINNHUB_KEY: 'nep', FMP_KEY: '', COINGECKO_KEY: 'nep', FRED_KEY: 'nep', SEC_CONTACT: 'test@example.com' });
 const extra = await import('../extra.js');

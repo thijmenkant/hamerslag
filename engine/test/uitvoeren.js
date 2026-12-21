@@ -27,7 +27,7 @@ function opzet({ uitvoeren = true } = {}) {
   const db = geheugenDb();
   db.data.market.push({ symbol: 'ETH', name: 'Ethereum', kind: 'crypto', price: 3000, chg24h: 0.01 }, { symbol: 'BTC', name: 'Bitcoin', kind: 'crypto', price: 80000, chg24h: 0.01 });
   db.data.state = { kosten: { usd: 0, eur: 0, usdEur: 0.93 } };
-  db.data.profiel = { inzet: 2000, risico: 'gemiddeld', uitvoeren, maxPerOrder: 400, maxPerWeek: 600 };
+  db.data.profiel = { inzet: 2000, risico: 'gemiddeld', uitvoeren, maxPerOrder: 400, maxPerWeek: 600, kern: false };   // de kern heeft een eigen test (echtgeld.js)
   return db;
 }
 let koers = { ETH: { prijs: 3000 }, BTC: { prijs: 80000 } };

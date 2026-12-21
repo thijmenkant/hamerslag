@@ -44,7 +44,7 @@ TAAK 1 – VOORSTELLEN: elke trader bestudeert het pakket vanuit zijn eigen stij
 Antwoord met precies dit JSON-formaat:
 {"voorstellen":[{"id":"daan","actie":"KOOP","asset":"ETH","bedrag":100,"overtuiging":7,"uitleg":"max 30 woorden, Nederlands, concreet","bronnen":["B2","B9"]}]}
 - precies één voorstel per trader, in de volgorde van de lijst
-- actie: KOOP, VERKOOP, SHORT (inzetten op daling), DEKKEN (short sluiten) of NIKS (NIKS is vaak een prima keuze)
+- actie: KOOP, VERKOOP, SHORT (inzetten op daling), DEKKEN (short sluiten) of NIKS (let op: niets doen kost ook iets, namelijk de gemiste kans; kies NIKS alleen als geen enkele kans een positieve verwachte opbrengst heeft na kosten)
 - stop en doel (optioneel, alleen bij KOOP of SHORT): eigen grenzen in procenten, bijv. "stop": 6, "doel": 20; weglaten = standaard (8 en 15)
 - asset: een van ${radar.join(', ')} (de radar van deze ronde; leeg bij NIKS); bedrag in euro (0 bij NIKS)
 - overtuiging 1-10; bronnen: de ids waar het voorstel op rust (minstens één, ook bij NIKS)
@@ -61,7 +61,7 @@ TAAK 3 – STEMMING: elke trader stemt nu zelfstandig, vanuit zijn eigen stijl e
 Antwoord met precies dit JSON-formaat, één stem per trader in de volgorde van de lijst:
 {"stemmen":[{"id":"daan","stem":"VOOR","reden":"max 15 woorden","bronnen":["B4"]}]}`;
 
-const naam = (traders, id) => id === 'voorzitter' ? 'Voorzitter' : traders.find(t => t.id === id)?.name || id;
+const naam = (traders, id) => id === 'voorzitter' ? 'Voorzitter' : id === 'verkenner' ? 'de verkenner (rekenregels)' : traders.find(t => t.id === id)?.name || id;
 
 // ---------- controle ----------
 
@@ -154,10 +154,15 @@ OP TAFEL: ${voorstel.actie} ${eur(voorstel.bedrag)} ${voorstel.asset}${voorstel.
 HET DEBAT:
 ${beurten.map(b => `${naam(traders, b.id)}: ${b.tekst} [${b.bronnen.join(', ')}]`).join('\n')}
 
+${voorstel.som ? `
+DE REKENSOM VAN DE VERKENNER: ${voorstel.som}
+` : ''}
 TAAK 3 – GEHEIME STEMMING: jij bent ${t.name} (${t.role}). ${t.style}
-Je ziet niet hoe de anderen stemmen. Stem zelfstandig vanuit jouw stijl en het debat. Er zijn ${voorstel.uitPot ? CONFIG.potStemmen : CONFIG.stemmenNodig} stemmen VOOR nodig.
+Je ziet niet hoe de anderen stemmen. ${voorstel.regel ? `Dit is een REGELVOORSTEL (trend volgen): het wordt uitgevoerd, tenzij ${CONFIG.stemmenNodig} traders TEGEN stemmen. Stem alleen TEGEN als je een concrete reden hebt om van de regel af te wijken.` : `Er zijn ${voorstel.uitPot ? CONFIG.potStemmen : CONFIG.stemmenNodig} stemmen VOOR nodig.`}
+Stem op de rekensom, niet op gevoel: schat zelf de kans dat het doel (+${voorstel.doel || 15}%) eerder komt dan de stop (−${voorstel.stop || 8}%). Verwachte opbrengst = kans × doel − (1 − kans) × stop − kosten (± 0,5% heen en terug). Positief → VOOR, negatief → TEGEN. Niets doen kost ook iets: de gemiste kans.
 Antwoord met precies dit JSON-formaat:
-{"stem":"VOOR","reden":"je belangrijkste argument in 1 of 2 zinnen (max 30 woorden), concreet en met verwijzing naar het debat of de bron","bedrag":100,"bronnen":["B4"]}
+{"stem":"VOOR","kans":45,"reden":"je belangrijkste argument in 1 of 2 zinnen (max 30 woorden), concreet en met verwijzing naar het debat of de bron","bedrag":100,"bronnen":["B4"]}
+- kans: jouw schatting in procenten (1-99) dat het doel eerder komt dan de stop. Wordt later nagekeken: klopt jouw 60% ook in 60% van de gevallen?
 - bedrag: bij VOOR het aantal euro dat jij verstandig vindt bij deze kans en dit risico (het middelste bedrag van alle VOOR-stemmers wordt uitgevoerd); bij TEGEN 0`;
 
 export function controleerStemmen(raw, traders, pakket) {
@@ -169,7 +174,8 @@ export function controleerStemmen(raw, traders, pakket) {
     const voor = String(s.stem || '').toUpperCase() === 'VOOR';
     if (!geldig.length) return { id: t.id, stem: 'TEGEN', reden: String(s.reden || '').slice(0, 300) + ' (geen geldige bron: telt als tegen)', bronnen: [], geweigerd: true };
     const bedrag = voor && Number(s.bedrag) > 0 ? Math.round(Number(s.bedrag)) : null;
-    return { id: t.id, stem: voor ? 'VOOR' : 'TEGEN', reden: String(s.reden || '').slice(0, 300), bronnen: geldig, geweigerd: false, bedrag };
+    const k = Number(s.kans), kans = Number.isFinite(k) && k > 0 && k < 100 ? Math.round(k) / 100 : null;
+    return { id: t.id, stem: voor ? 'VOOR' : 'TEGEN', reden: String(s.reden || '').slice(0, 300), bronnen: geldig, geweigerd: false, bedrag, ...(kans != null ? { kans } : {}) };
   });
 }
 

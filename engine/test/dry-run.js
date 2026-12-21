@@ -1,6 +1,7 @@
 // Oefenronde zonder internet: nep-bronnen, een nep-Claude en een geheugen-database.
 // Controleert dat de hele keten werkt, inclusief het weigeren van verzonnen bronnen.
 
+process.env.VERKENNER = 'nee';   // deze test gaat over het debat zelf (elke trader een voorstel); de verkenner heeft een eigen test
 import assert from 'node:assert/strict';
 import { ronde } from '../run.js';
 import { geheugenDb } from '../db.js';

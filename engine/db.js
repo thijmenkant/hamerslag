@@ -97,11 +97,15 @@ function supabaseDb(base, key) {
     opdrachtenSinds: t => req('GET', `opdrachten?select=*&t=gte.${encodeURIComponent(t)}&order=id.asc`),
     insertOpdracht: rows => insert('opdrachten', rows),
     updateOpdracht: (id, patch) => req('PATCH', `opdrachten?id=eq.${id}`, patch, 'return=minimal'),
+    // De verkenner: elk bekeken idee (ook wat hij tegenhield), na 3 dagen nagekeken
+    insertIdeeen: rows => insert('ideeen', rows),
+    ideeenTeBeoordelen: tot => req('GET', `ideeen?select=*&goed=is.null&t=lte.${encodeURIComponent(tot)}&order=id.asc&limit=200`),
+    updateIdee: (id, patch) => req('PATCH', `ideeen?id=eq.${id}`, patch, 'return=minimal'),
   };
 }
 
 export function geheugenDb() {
-  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [], adviezen: [], profiel: null, mijnBezit: null, opdrachten: [] };
+  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [], adviezen: [], profiel: null, mijnBezit: null, opdrachten: [], ideeen: [] };
   let rid = 0;
   return {
     soort: 'geheugen', data: d,
@@ -154,5 +158,8 @@ export function geheugenDb() {
     opdrachtenSinds: async t => d.opdrachten.filter(o => (o.t || '') >= t),
     insertOpdracht: async rows => { const uit = rows.map(r => ({ id: d.opdrachten.length + 1, t: new Date().toISOString(), ...r })); for (const r of uit) { r.id = d.opdrachten.length + 1; d.opdrachten.push(r); } return uit; },
     updateOpdracht: async (id, patch) => { Object.assign(d.opdrachten.find(o => o.id === id), patch); },
+    insertIdeeen: async rows => { const uit = rows.map(r => ({ id: d.ideeen.length + 1, ...r })); for (const r of uit) { r.id = d.ideeen.length + 1; d.ideeen.push(r); } return uit; },
+    ideeenTeBeoordelen: async tot => d.ideeen.filter(x => x.goed == null && x.t <= tot),
+    updateIdee: async (id, patch) => { Object.assign(d.ideeen.find(x => x.id === id), patch); },
   };
 }

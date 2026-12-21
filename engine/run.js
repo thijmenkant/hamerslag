@@ -16,20 +16,20 @@ import { START_TRADERS } from './traders.js';
 import { verzamelBronnen, maakPakket } from './sources.js';
 import { vangnetTekst } from './vangnet.js';
 import { voorspellerStatus, voorspelBronnen, zekerheidFactor } from './voorspel.js';
-import { indicatoren, nieuweStaat, waarde, benchWaarde, beoordeel, voerUit, magHandelen, maandCode, round2, vangnetten, bezitVan } from './portfolio.js';
+import { indicatoren, nieuweStaat, waarde, benchWaarde, beoordeel, voerUit, magHandelen, wisselTeSnel, maandCode, round2, vangnetten, bezitVan, kostenVoor } from './portfolio.js';
 import { context, pitchPrompt, radarVan, stemPrompt, stemPromptEnkel, controleerVoorstellen, kiesVoorstel, controleerDebat, controleerStemmen, bedragUitStemmen, cijferCheck, controlePrompt, verwerkControle, debatVast, debatDeelPrompt, evaPrompt, controleerEva } from './debate.js';
 import { kiesVertrekker, nieuweTraderPrompt, maakNieuweTrader, isNieuweMaand } from './rotation.js';
 import { maakDb } from './db.js';
 import { haalDividendData, verwerkDividend, verwerkStaking, dividendInfo } from './dividend.js';
 import * as llmEcht from './llm.js';
-import { echtAan, contextEcht, staatUitBezit, risicobewaker, signalen, stemmenNodigEcht, parlementOpdracht } from './echtgeld.js';
-import { standUitBezit } from './uitvoeren.js';
+import { echtAan, signalen, naarEcht } from './echtgeld.js';
+import { verken, verkennerContext, somTekst, bewaarIdeeen, nakijkenIdeeen, onthoudKansen, kalibratieBijwerken, schud, VERKENNER } from './verkenner.js';
 import { fetchBitvavo } from './sources.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = llmEcht, beurtPauze = Number(env('TURN_DELAY_MS', 2500)), nu = new Date(), spoed = null, push = pushEcht, dividendData = haalDividendData, aanleiding = null, agenda = null, focus = [], uitgebreid = false, extraBronnen = haalExtraBronnen, bitvavoKoersen = fetchBitvavo } = {}) {
+export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = llmEcht, beurtPauze = Number(env('TURN_DELAY_MS', 2500)), nu = new Date(), spoed = null, push = pushEcht, dividendData = haalDividendData, aanleiding = null, agenda = null, focus = [], uitgebreid = false, extraBronnen = haalExtraBronnen, bitvavoKoersen = fetchBitvavo, verkenner = env('VERKENNER', 'ja') !== 'nee' } = {}) {
   const U = ZITTING.uitgebreid;
   log(`Hamerslag ${spoed ? 'SPOEDZITTING' : uitgebreid ? 'vaste zitting (uitgebreid)' : 'ronde'} start (opslag: ${db.soort}, model: ${CONFIG.model})`);
 
@@ -41,16 +41,16 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     log('10 starttraders aangemaakt');
   }
   const markt = Object.fromEntries((await db.loadMarket()).map(m => [m.symbol, m]));
-  // Echt geld? Dan debatteert het parlement over je Bitvavo-geld (en niet meer over de nepgeld-portefeuille)
+  // De zitting handelt altijd met nepgeld: dat is de eerlijke proef. Staat in je profiel 'parlement' aan (en Bitvavo gekoppeld),
+  // dan krijg jij een aangenomen voorstel óók als knop voor je echte geld: 'Wil je dit ook?'. Pas na jouw tik gebeurt er iets.
   const profiel = (await db.laadProfiel?.().catch(() => null)) || {};
   const bezitEcht = (await db.laadMijnBezit?.().catch(() => null)) || {};
-  const echt = echtAan(profiel, bezitEcht);
-  if (echt) log('ECHT GELD: het parlement belegt je Bitvavo-geld (elk besluit wordt een voorstel voor jou)');
+  const naarJou = echtAan(profiel, bezitEcht);
 
   // 2. Bronnen ophalen (met live voortgang voor de statusbalk in de app)
   const vraagA = aanleiding?.find(a => a.soort === 'vraag');
   const vg = maakVoortgang(db, { fase: 'zitting', spoed: !!spoed, onderwerp: vraagA ? vraagA.tekst.replace(/^vraag van de eigenaar: /, 'Jouw vraag: ') : spoed ? spoed.titel : (aanleiding || []).filter(a => a.soort !== 'agenda').map(a => a.tekst).join(' · ') });
-  const ruw = await bronnen({ bezit: echt ? (bezitEcht.posities || []).filter(p => p.waar === 'Bitvavo').map(p => p.sym) : bezitVan(await db.loadState()), focus: [...(agenda || []).map(k => k.asset), ...(spoed?.assets || []), ...focus], nu, ...(uitgebreid ? { maxNieuws: U.nieuws } : {}) });
+  const ruw = await bronnen({ bezit: bezitVan(await db.loadState()), focus: [...(agenda || []).map(k => k.asset), ...(spoed?.assets || []), ...focus], nu, ...(uitgebreid ? { maxNieuws: U.nieuws } : {}) });
   ruw.fouten.forEach(f => log('⚠ bron mislukt:', f));
   if (spoed && !ruw.nieuws.some(n => n.url === spoed.url)) ruw.nieuws.unshift(spoed);
   if (!ruw.koersen.length) { await vg.stop(); throw new Error('Geen enkele koers opgehaald, ronde afgebroken.'); }
@@ -63,17 +63,23 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   const radar = kiesRadar(ruw, await db.loadState(), spoed, agenda, { focus, max: uitgebreid ? U.radar : RADAR_MAX });
   const pakket = maakPakket(ruw, ind, radar);
   // Vaste zitting: ook de langere termijn (echte dagkoersen) en wat wedmarkten verwachten
-  const dagInd = {};
-  if (uitgebreid && extraBronnen) {
+  // De verkenner kijkt bij elke vaste zitting en spoedzitting eerst of er een kans is (niet bij jouw eigen vraag)
+  const vraagA0 = aanleiding?.find(a => a.soort === 'vraag');
+  const metVerkenner = !!(verkenner && extraBronnen && !vraagA0);
+  const dagInd = {}, dagCloses = {};
+  if ((uitgebreid || metVerkenner) && extraBronnen) {
     try {
-      const ex = await extraBronnen({ radar: radar.slice(0, U.dagkoersen), nu });
+      const lijst = spoed ? [...new Set([...(spoed.assets || []).filter(a => a !== 'MARKT'), ...radar])].slice(0, 8) : radar.slice(0, uitgebreid ? U.dagkoersen : 8);
+      const ex = await extraBronnen({ radar: lijst, nu });
       for (const [sym, reeks] of Object.entries(ex.dag || {})) {
+        dagCloses[sym] = reeks.map(x => x.c);
         dagInd[sym] = dagIndicatoren(reeks);
+        if (!uitgebreid) continue;
         const regel = dagRegel(dagInd[sym]); if (!regel) continue;
         const a = vindAsset(sym) || {}, crypto = a.soort === 'crypto';
         pakket.push({ id: `B${pakket.length + 1}`, kind: 'dagkoers', publisher: crypto ? 'Bitvavo (dagkoersen)' : 'Yahoo Finance (dagkoersen)', title: `${a.naam || sym} (${sym}) op de langere termijn: ${regel}`, url: crypto ? `https://bitvavo.com/nl/markets/${sym}-EUR` : `https://finance.yahoo.com/quote/${sym}`, published_at: `${reeks.at(-1).d}T21:00:00Z`, data: { sym } });
       }
-      for (const w of (ex.wed || []).slice(0, U.wedmarkten)) {
+      for (const w of uitgebreid ? (ex.wed || []).slice(0, U.wedmarkten) : []) {
         pakket.push({ id: `B${pakket.length + 1}`, kind: 'wedmarkt', publisher: 'Polymarket', title: `Wedmarkt: ${w.vraag}: ${w.kans}% kans${w.einde ? ` (loopt tot ${w.einde})` : ''}`, url: w.slug ? `https://polymarket.com/market/${w.slug}` : 'https://polymarket.com', published_at: nu.toISOString(), data: { kans: w.kans, einde: w.einde } });
       }
     } catch (e) { log('⚠ extra bronnen (dagkoersen, wedmarkten) mislukt:', e.message); }
@@ -129,6 +135,8 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   const stats = {};
   const beoordeeld = beoordeel(staat, prijzen, stats, nu.getTime());
   if (beoordeeld.length) log(`${beoordeeld.length} eerdere besluiten beoordeeld`);
+  kalibratieBijwerken(staat, prijzen, nu);   // kloppen de kansen die de traders noemden?
+  try { const n = await nakijkenIdeeen(db, prijzen, nu); if (n) log(`${n} ideeën van de verkenner nagekeken (na 3 dagen)`); } catch (e) { log('⚠ ideeën nakijken mislukt:', e.message); }
 
   // 4. Maandelijkse wissel
   let actief = traders.filter(t => t.active);
@@ -156,7 +164,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   let seq = 0;
   const msg = (phase, extra) => ({ round_id: round.id, seq: ++seq, phase, created_at: new Date().toISOString(), sources: [], ...extra });
   // Vangnetten eerst: stop-loss en winstdoel (zonder debat)
-  for (const v of echt ? [] : vangnetten(staat, prijzen, nu)) {
+  for (const v of vangnetten(staat, prijzen, nu)) {
     await db.insertTrade({ round_id: round.id, t: nu.toISOString(), actie: v.actie, asset: v.asset, bedrag: v.bedrag, prijs: v.prijs, qty: v.qty, fee: v.fee, votes_for: null });
     const vt = vangnetTekst(v);
     await db.insertMessages([msg('systeem', { text: vt.systeem, action: { vangnet: v.reden, asset: v.asset, soort: v.soort } })]);
@@ -177,15 +185,9 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
 
   const recent = (await db.recentRounds(4)).map(r => `ronde ${r.no}: ${r.proposal ? `${r.proposal.actie} €${r.proposal.bedrag} ${r.proposal.asset}` : 'geen voorstel'} → ${r.outcome}${r.votes_for != null ? ` (${r.votes_for} voor)` : ''}`);
   const spoedBron = spoed && pakket.find(b => b.url === spoed.url);
-  // Echt geld: de risicobewaker, de signalen en de context met jouw bezit en het plan
-  const stand = echt ? standUitBezit(bezitEcht, profiel) : null;
-  const opdrachtenRecent = echt ? await db.opdrachtenSinds(new Date(nu - 8 * 864e5).toISOString()).catch(() => []) : [];
-  const vsEcht = echt ? await db.openVoorspellingen?.().catch(() => []) || [] : [];
-  const signaalVan = (asset, richting) => signalen({ asset, richting, markt: Object.fromEntries(marktRows.map(m => [m.symbol, m])), dag: dagInd[asset], angst: ruw.fng, nieuws: ruw.nieuws, voorspellingen: vsEcht, nu });
-  let bvMarkten = null;
-  if (echt) { try { bvMarkten = new Set(Object.keys(await bitvavoKoersen())); } catch { /* dan controleert de order het later */ } }
-  const bewaker = echt ? risicobewaker({ bezit: bezitEcht, profiel, stand, markt: Object.fromEntries(marktRows.map(m => [m.symbol, m])), opdrachten: opdrachtenRecent, signaalVan, bitvavoMarkten: bvMarkten, nu }) : null;
-  const maakCtx = arg => echt ? contextEcht(context(arg), { bezit: bezitEcht, profiel, stand, recentOpdrachten: opdrachtenRecent }) : context(arg);
+  const markten = Object.fromEntries(marktRows.map(m => [m.symbol, m]));
+  const signaalVan = (asset, richting, voorspellingen = []) => signalen({ asset, richting, markt: markten, dag: dagInd[asset], angst: ruw.fng, nieuws: ruw.nieuws, voorspellingen, nu });
+  const maakCtx = arg => context(arg);
   const ctx = maakCtx({ traders: actief, pakket, staat, prijzen, recent }) + (spoedBron ? `\n\nSPOEDZITTING: deze ronde is extra ingelast vanwege net binnengekomen nieuws: [${spoedBron.id}] ${spoedBron.title} (${spoedBron.publisher}). Het raakt: ${spoed.assets.includes('MARKT') ? 'de hele markt' : spoed.assets.join(', ')}. Bespreek eerst wat dit nieuws betekent: is het goed of slecht nieuws, overdrijft de markt, zit het al in de koers? Kopen, verkopen of niks doen is allemaal mogelijk.` : '');
   const vraag = aanleiding?.find(a => a.soort === 'vraag');
   const ctxAanleiding = (vraag ? `\n\nDEZE ZITTING IS AANGEVRAAGD DOOR DE EIGENAAR met de vraag: "${vraag.tekst.replace(/^vraag van de eigenaar: /, '')}". Beantwoord die vraag als parlement: doe een voorstel dat de vraag beantwoordt (kopen, verkopen of bewust niets doen). Zeg het eerlijk als de bronnen te weinig houvast geven.` : aanleiding?.length ? `\n\nAANLEIDING VAN DEZE ZITTING: ${aanleiding.map(a => a.tekst).join('; ')}.` : '')
@@ -193,24 +195,55 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   const bronTeller = {};
   const telBronnen = (id, lijst) => { bronTeller[id] = (bronTeller[id] || 0) + lijst.length; };
 
+
   try {
-    // 6. Voorstellen
+    // 6. Voorstellen. Met de verkenner: eerst de rekensom (gratis), alleen bij een positieve rekensom een debat.
+    //    Bij jouw eigen vraag: zoals altijd, elke trader doet een voorstel.
     await db.updateRound(round.id, { phase: 'voorstel' });
-    const voorstellen = controleerVoorstellen(await llm.vraagJson(pitchPrompt(ctx + ctxAanleiding, radarVan(pakket)), { maxTokens: 2500, onderdeel: 'debat' }), actief, pakket);
-    voorstellen.forEach(p => telBronnen(p.id, p.bronnen));
-    await db.insertMessages(voorstellen.map(p => msg('voorstel', { trader_id: p.id, text: p.uitleg, sources: p.bronnen, action: { actie: p.actie, asset: p.asset, bedrag: p.bedrag, overtuiging: p.overtuiging, geweigerd: p.geweigerd } })));
-    // Herhaald voorstel? Kort geleden al afgewezen en sindsdien niets veranderd: niet opnieuw debatteren en stemmen.
-    // Een ander voorstel krijgt dan gewoon de kans. Bij een spoedzitting of jouw vraag slaan we nooit over.
+    let voorstellen = [], vk = null, vkCtx = '';
     const herhaald = new Map();
-    const kandidaten = spoed || vraagA ? voorstellen : voorstellen.filter(p => {
-      const h = isHerhaling(p, staat, { prijzen, nieuws: ruw.nieuws, nu });
-      if (h) herhaald.set(`${p.actie}|${p.asset}`, { p, h });
-      return !h;
-    });
-    const voorstel = kiesVoorstel(kandidaten, staat, echt ? bewaker : (a, s, _st, _pr, uitPot) => magHandelen(a, s, staat, prijzen, nu, uitPot), prijzen);
-    if (echt && !voorstel) {
-      const redenen = kandidaten.filter(p => p.actie !== 'NIKS' && p.asset).map(p => `${actieWoord(p.actie)} ${p.asset}: ${bewaker(p.actie, p.asset, staat, prijzen, p.uitPot, p.bedrag)}`).filter(r => !r.endsWith(': null'));
-      if (redenen.length) await db.insertMessages([msg('voorzitter', { trader_id: 'voorzitter', text: `De risicobewaker hield tegen: ${[...new Set(redenen)].slice(0, 4).join('; ')}.`, action: { risicobewaker: redenen } })]);
+    let voorstel = null, geenTekst = null;
+    if (metVerkenner) {
+      const nepWaarde = waarde(staat, prijzen);
+      vk = await verken({ dag: dagCloses, nieuws: ruw.nieuws, posities: staat.positions || {}, nu, focus: spoed ? (spoed.assets || []).filter(a => a !== 'MARKT').length ? spoed.assets : null : null,
+        kern: staat.plan ? VERKENNER.kern : [], llm,
+        kostenVan: a => vindAsset(a)?.soort === 'crypto' ? VERKENNER.kostenPerKant : kostenVoor(a),
+        magNiet: (actie, asset) => magHandelen(actie, asset, staat, prijzen, nu) || wisselTeSnel(staat, actie, asset, nu) });
+      // herhaald? (kort geleden afgewezen, niets veranderd) → de volgende kans
+      const kies = [...vk.kansen, ...vk.meer];
+      let x = null;
+      for (const k of kies) {
+        const h = spoed ? null : isHerhaling({ actie: k.actie, asset: k.asset }, staat, { prijzen, nieuws: ruw.nieuws, nu });
+        if (h) { herhaald.set(`${k.actie}|${k.asset}`, { p: k, h }); k.overgeslagen = 'kort geleden al afgewezen, niets veranderd'; continue; }
+        x = k; break;
+      }
+      await bewaarIdeeen(db, vk, { roundId: round.id, gekozen: x, nu });
+      log(`verkenner: ${vk.bekeken} bekeken, ${vk.ideeen} ideeën, ${vk.kansen.length + vk.meer.length} met positieve rekensom${x ? ` → ${x.actie} ${x.asset} (${(x.ev * 100).toFixed(1)}%)` : ''}`);
+      if (x) {
+        const bron = { id: `B${pakket.length + 1}`, kind: 'verkenner', publisher: 'De verkenner (rekenregels)', title: somTekst(x), url: vindAsset(x.asset)?.soort === 'crypto' ? `https://bitvavo.com/nl/markets/${x.asset}-EUR` : `https://finance.yahoo.com/quote/${x.asset}`, published_at: nu.toISOString(), data: { sym: x.asset, ev: x.ev, kans: x.kans } };
+        pakket.push(bron);
+        await db.insertSources([{ round_id: round.id, ...bron }]);
+        const bedrag = x.actie === 'KOOP' ? Math.max(vindAsset(x.asset)?.soort === 'crypto' ? CONFIG.minTrade : CONFIG.minTradeAandeel, Math.round(nepWaarde * 0.10 / 5) * 5) : Math.round((staat.positions?.[x.asset]?.qty || 0) * prijzen[x.asset]);
+        voorstel = { actie: x.actie, asset: x.asset, bedrag, door: 'verkenner', steun: [], stop: Math.round(x.stop * 100), doel: Math.round(x.doel * 100), regel: ['trend', 'trendbreuk'].includes(x.bron), som: `${somTekst(x)} [${bron.id}]`, verkenner: { bron: x.bron, kans: x.kans, basiskans: x.basiskans, ev: x.ev } };
+        vkCtx = verkennerContext({ kansen: [x] }) + ` Bron van de rekensom: [${bron.id}].`;
+        await db.insertMessages([msg('voorzitter', { trader_id: 'voorzitter', text: `De verkenner vond een kans: ${somTekst(x)} Aanleiding: ${x.waarom}.${voorstel.regel ? ` Dit volgt de trendregel: het wordt uitgevoerd tenzij ${CONFIG.stemmenNodig} leden tegen stemmen.` : ''}`, sources: [bron.id], action: { verkenner: voorstel.verkenner } })]);
+      } else {
+        const beste = [...vk.tegen].filter(t => !t.geblokkeerd).sort((a, b) => b.ev - a.ev)[0];
+        geenTekst = `De verkenner vond geen kans met een positieve rekensom (${vk.bekeken} assets bekeken, ${vk.ideeen} idee${vk.ideeen === 1 ? '' : 'ën'}${beste ? `; het beste: ${beste.actie === 'KOOP' ? 'kopen' : 'verkopen'} ${beste.asset}, ${(beste.ev * 100).toFixed(1).replace('.', ',')}%` : ''}). Geen debat en geen stemming: dat scheelt kosten. Alles wat is tegengehouden wordt over 3 dagen nagekeken.`;
+        if (herhaald.size) geenTekst = `De verkenner vond alleen kansen die kort geleden al zijn afgewezen, en er is sindsdien niets veranderd. Geen debat.`;
+      }
+    } else {
+      voorstellen = controleerVoorstellen(await llm.vraagJson(pitchPrompt(ctx + ctxAanleiding, radarVan(pakket)), { maxTokens: 2500, onderdeel: 'debat' }), actief, pakket);
+      voorstellen.forEach(p => telBronnen(p.id, p.bronnen));
+      await db.insertMessages(voorstellen.map(p => msg('voorstel', { trader_id: p.id, text: p.uitleg, sources: p.bronnen, action: { actie: p.actie, asset: p.asset, bedrag: p.bedrag, overtuiging: p.overtuiging, geweigerd: p.geweigerd } })));
+      // Herhaald voorstel? Kort geleden al afgewezen en sindsdien niets veranderd: niet opnieuw debatteren en stemmen.
+      // Een ander voorstel krijgt dan gewoon de kans. Bij een spoedzitting of jouw vraag slaan we nooit over.
+      const kandidaten = spoed || vraagA ? voorstellen : voorstellen.filter(p => {
+        const h = isHerhaling(p, staat, { prijzen, nieuws: ruw.nieuws, nu });
+        if (h) herhaald.set(`${p.actie}|${p.asset}`, { p, h });
+        return !h;
+      });
+      voorstel = kiesVoorstel(kandidaten, staat, (a, s, _st, _pr, uitPot) => magHandelen(a, s, staat, prijzen, nu, uitPot) || wisselTeSnel(staat, a, s, nu), prijzen);
     }
     if (herhaald.size) {
       const regels = [...herhaald.values()].map(({ p, h }) => `${actieWoord(p.actie)} ${p.asset} (om ${new Date(h.t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' })} afgewezen${h.voor != null ? ` met ${h.voor} stemmen voor` : ''}; koers sindsdien ${h.beweging >= 0 ? '+' : '−'}${Math.abs(h.beweging * 100).toFixed(1).replace('.', ',')}%, geen nieuw nieuws)`);
@@ -221,7 +254,8 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
 
     let uitkomst = 'GEEN VOORSTEL', voor = null, trade = null, tradeMelding = null, uitleg = null;
     if (!voorstel) {
-      await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: herhaald.size ? 'Geen nieuw voorstel: wat op tafel kwam, is kort geleden al afgewezen en er is sindsdien niets veranderd. Het parlement doet deze ronde niets.' : 'Geen geldig koop- of verkoopvoorstel. Het parlement doet deze ronde niets.', ...(herhaald.size ? { action: { herhaald: true } } : {}) })]);
+      if (vk) uitkomst = 'GEEN KANS';
+      await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: geenTekst || (herhaald.size ? 'Geen nieuw voorstel: wat op tafel kwam, is kort geleden al afgewezen en er is sindsdien niets veranderd. Het parlement doet deze ronde niets.' : 'Geen geldig koop- of verkoopvoorstel. Het parlement doet deze ronde niets.'), action: { ...(herhaald.size ? { herhaald: true } : {}), ...(vk ? { verkenner: { bekeken: vk.bekeken, ideeen: vk.ideeen, kansen: 0 } } : {}) } })]);
     } else {
       await db.updateRound(round.id, { phase: 'debat', proposal: voorstel });
       await db.insertMessages([msg('systeem', { text: `Op tafel: ${voorstel.actie} €${voorstel.bedrag} ${voorstel.asset}`, action: voorstel })]);
@@ -229,8 +263,8 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       // 7. Debat in delen: de traders (Haiku) en Voorzitter Eva (Haiku, eigen aanroep) reageren echt op elkaar.
       //    Eva opent → traders → Eva grijpt in → traders → Eva grijpt in → traders → Eva sluit af.
       //    Elk deel gaat eerst door de bronnencheck en komt dan live in de zaal.
-      const vastDebat = debatVast(ctx + ctxAanleiding, voorstellen, voorstel, actief);
-      const toegestaan = [maakCtx({ traders: actief, pakket: [], staat, prijzen, recent: [] }), ...voorstellen.map(p => p.bedrag), voorstel.bedrag];
+      const vastDebat = debatVast(ctx + ctxAanleiding + vkCtx, voorstellen, voorstel, actief);
+      const toegestaan = [maakCtx({ traders: actief, pakket: [], staat, prijzen, recent: [] }) + vkCtx, ...voorstellen.map(p => p.bedrag), voorstel.bedrag];
       const evaModel = MODELLEN.haiku.id;   // Eva leidt alleen het debat; Haiku kan dat prima en is 20× goedkoper dan Sonnet
       const goedeBeurten = [];                       // alles wat in de zaal gezegd is (zonder geschrapte bijdragen)
       const PER_DEEL = uitgebreid ? U.debatDelen : [4, 4, 3], DELEN = PER_DEEL.length, MAX_BEURTEN = PER_DEEL.reduce((a, b) => a + b, 0);
@@ -293,34 +327,35 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       const vast = stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, { name: '', role: '', style: '' }).split('TAAK 3')[0];
       // Elke trader stemt met zijn eigen model. Opus en Fable stemmen met Sonnet (kosten); in de spaarstand stemt Sonnet met Haiku.
       const modelVan = t => { let k = t.model || START_MODEL[t.id] || 'haiku'; if (k === 'opus' || k === 'fable') k = 'sonnet'; if (spaarstand && k === 'sonnet') k = 'haiku'; return k; };
-      const losse = await Promise.all(actief.map(t => llm.vraagJson(stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, t).slice(vast.length), { maxTokens: 700, vastDeel: vast, model: MODELLEN[modelVan(t)].id, onderdeel: 'stemmen' })
-        .then(r => ({ ...r, id: t.id })).catch(e => { log(`⚠ stem ${t.id} (${modelVan(t)}) mislukt: ${e.message}`); return { id: t.id }; })));
-      const stemmen = controleerStemmen({ stemmen: losse }, actief, pakket);
+      const stemVan = t => llm.vraagJson(stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, t).slice(vast.length), { maxTokens: 700, vastDeel: vast, model: MODELLEN[modelVan(t)].id, onderdeel: 'stemmen' })
+        .then(r => ({ ...r, id: t.id })).catch(e => { log(`⚠ stem ${t.id} (${modelVan(t)}) mislukt: ${e.message}`); return { id: t.id }; });
+      // Twee rondes: eerst stemmen er 5 (elke zitting een andere groep). Kan de uitslag niet meer veranderen, dan stopt het daar.
+      //   gewoon voorstel: 0 van 5 voor → 6 van 10 is onhaalbaar.   regelvoorstel (trend): 0 van 5 tegen → 6 tegen is onhaalbaar.
+      const nodig = voorstel.uitPot ? CONFIG.potStemmen : CONFIG.stemmenNodig;
+      const volgorde = schud(actief, no), eerste = volgorde.slice(0, 5), tweede = volgorde.slice(5);
+      let losse = await Promise.all(eerste.map(stemVan));
+      let stemmers = eerste;
+      const telVoor = l => controleerStemmen({ stemmen: l }, stemmers, pakket).filter(x => x.stem === 'VOOR').length;
+      const voor1 = telVoor(losse), tegen1 = eerste.length - voor1;
+      const klaarNa1 = tweede.length && (voorstel.regel ? tegen1 + tweede.length < CONFIG.stemmenNodig : voor1 + tweede.length < nodig);
+      if (klaarNa1) {
+        await db.insertMessages([msg('voorzitter', { trader_id: 'voorzitter', text: `Eerste stemronde (${eerste.length} van ${actief.length}): ${voor1} voor, ${tegen1} tegen. ${voorstel.regel ? `Er kunnen geen ${CONFIG.stemmenNodig} tegenstemmen meer komen` : `${nodig} stemmen voor is niet meer haalbaar`}, dus de andere ${tweede.length} hoeven niet te stemmen.`, action: { stemronde: 1, voor: voor1, tegen: tegen1, gestopt: true } })]);
+      } else if (tweede.length) {
+        losse = [...losse, ...(await Promise.all(tweede.map(stemVan)))];
+        stemmers = actief;
+      }
+      const stemmen = controleerStemmen({ stemmen: losse }, stemmers, pakket);
       stemmen.forEach(s => telBronnen(s.id, s.bronnen));
-      await db.insertMessages(stemmen.map(s => msg('stem', { trader_id: s.id, text: s.reden, sources: s.bronnen, action: { stem: s.stem, geweigerd: s.geweigerd, bedrag: s.bedrag, model: modelVan(actief.find(t => t.id === s.id) || {}) } })));
+      await db.insertMessages(stemmen.map(s => msg('stem', { trader_id: s.id, text: s.reden, sources: s.bronnen, action: { stem: s.stem, geweigerd: s.geweigerd, bedrag: s.bedrag, kans: s.kans, model: modelVan(actief.find(t => t.id === s.id) || {}) } })));
       voor = stemmen.filter(s => s.stem === 'VOOR').length;
+      const tegen = stemmen.length - voor;
       for (const s of stemmen) { const st = stats[s.id] ||= { goed: 0, fout: 0 }; st.voor = (st.voor || 0) + (s.stem === 'VOOR'); st.tegen = (st.tegen || 0) + (s.stem !== 'VOOR'); }
       (staat.pending ||= []).push({ t: nu.toISOString(), asset: voorstel.asset, actie: voorstel.actie, prijs: prijzen[voorstel.asset], votes: stemmen.map(s => ({ id: s.id, stem: s.stem })) });
+      onthoudKansen(staat, { stemmen, voorstel, prijs: prijzen[voorstel.asset], nu });
+      const aangenomen = voorstel.regel ? tegen < CONFIG.stemmenNodig : voor >= nodig;
 
       // 9. Uitslag
-      const nodig = echt ? stemmenNodigEcht(voorstel, markt) : voorstel.uitPot ? CONFIG.potStemmen : CONFIG.stemmenNodig;
-      if (echt && voor >= nodig) {
-        // Echt geld: niet zelf uitvoeren, maar als voorstel naar jou (met stop en doel), binnen alle grenzen
-        const bp = bedragUitStemmen(stemmen, voorstel);
-        const zeker = voorspeller.aan ? zekerheidFactor(voorstel, openVoorspellingen.find(v => v.asset === voorstel.asset && new Date(v.tot) > nu)) : { factor: 1 };
-        const bedrag = voorstel.actie === 'KOOP' ? Math.round(bp.bedrag * zeker.factor / 5) * 5 : voorstel.bedrag;
-        const o = await parlementOpdracht({ db, voorstel, bedrag, voor, nodig, prijs: prijzen[voorstel.asset], bezit: bezitEcht, profiel, roundId: round.id, signaalLijst: signaalVan(voorstel.asset, voorstel.actie === 'KOOP' ? 'op' : 'neer'), nu });
-        if (o) {
-          uitkomst = 'VOORGELEGD';
-          const wat = o.kant === 'koop' ? `koop €${Math.round(o.bedrag)} ${o.asset}` : o.alles ? `verkoop alle ${o.asset}` : `verkoop €${Math.round(o.bedrag)} ${o.asset}`;
-          await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Aangenomen met ${voor} van ${actief.length} (${nodig} nodig). Voorgelegd aan de eigenaar: ${wat}${o.stop ? ` (stop-loss €${o.stop}, doel €${o.doel})` : ''}. Pas na zijn tik wordt het uitgevoerd.${o.reden ? ` ${o.reden}` : ''}`, action: { uitkomst, voor, bedrag: o.bedrag, voorgesteld: voorstel.bedrag, opdracht: o.id } })]);
-          tradeMelding = { titel: `Parlement wil: ${wat}`, tekst: `${voor} van de ${actief.length} stemmen voor. Tik om uit te voeren of af te wijzen.`, url: './#advies', prio: 4 };
-          trade = { voorgelegd: true, actie: voorstel.actie, asset: o.asset, bedrag: o.bedrag };
-        } else {
-          uitkomst = 'HUISREGEL';
-          await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Aangenomen met ${voor} stemmen, maar de risicobewaker vindt geen ruimte meer binnen het plan.`, action: { uitkomst, voor } })]);
-        }
-      } else if (voor >= nodig) {
+      if (aangenomen) {
         // Het bedrag bepalen de voorstemmers samen: het middelste bedrag (mediaan) van wat zij verstandig vinden
         const bp = bedragUitStemmen(stemmen, voorstel);
         const zeker = voorspeller.aan ? zekerheidFactor(voorstel, openVoorspellingen.find(v => v.asset === voorstel.asset && new Date(v.tot) > nu)) : { factor: 1 };
@@ -330,8 +365,19 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
         if (r.ok) {
           uitkomst = 'UITGEVOERD'; trade = r;
           await db.insertTrade({ round_id: round.id, t: nu.toISOString(), actie: r.actie, asset: r.asset, bedrag: r.bedrag, prijs: r.prijs, qty: r.qty, fee: r.fee, votes_for: voor });
-          await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Aangenomen met ${voor} van ${actief.length}. ${r.actie} €${r.bedrag} ${r.asset} uitgevoerd${bp.bron === 'stemmers' && ['KOOP', 'SHORT'].includes(voorstel.actie) ? ` (bedrag: het middelste van de voorstemmers, die zaten tussen €${bp.spreiding[0]} en €${bp.spreiding[1]})` : ''}${r.opgehoogd ? `, opgehoogd naar het minimum vanwege de vaste kosten` : ''}.`, action: { uitkomst, voor, bedrag: r.bedrag, voorgesteld: voorstel.bedrag } })]);
-          tradeMelding = { titel: `${{ KOOP: 'Gekocht', VERKOOP: 'Verkocht', SHORT: 'Short gegaan', DEKKEN: 'Short gesloten' }[r.actie] || r.actie}: ${r.asset} voor €${Math.round(r.bedrag)}`, tekst: `${voor} van de ${actief.length} traders stemden voor.`, prio: 4 };
+          await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `${voorstel.regel ? `De trendregel gaat door: ${tegen} van ${stemmers.length} tegen (${CONFIG.stemmenNodig} nodig om af te wijken).` : `Aangenomen met ${voor} van ${stemmers.length}.`} ${r.actie} €${r.bedrag} ${r.asset} uitgevoerd${bp.bron === 'stemmers' && ['KOOP', 'SHORT'].includes(voorstel.actie) ? ` (bedrag: het middelste van de voorstemmers, die zaten tussen €${bp.spreiding[0]} en €${bp.spreiding[1]})` : ''}${r.opgehoogd ? `, opgehoogd naar het minimum vanwege de vaste kosten` : ''}.`, action: { uitkomst, voor, bedrag: r.bedrag, voorgesteld: voorstel.bedrag } })]);
+          tradeMelding = { titel: `${{ KOOP: 'Gekocht', VERKOOP: 'Verkocht', SHORT: 'Short gegaan', DEKKEN: 'Short gesloten' }[r.actie] || r.actie}: ${r.asset} voor €${Math.round(r.bedrag)}`, tekst: `${voor} van de ${stemmen.length} traders stemden voor.`, prio: 4 };
+          // Echt geld: wil je dit ook? Alleen crypto op Bitvavo, binnen je plan (de risicobewaker), pas na jouw tik.
+          if (naarJou && ['KOOP', 'VERKOOP'].includes(r.actie)) {
+            try {
+              const o = await naarEcht({ db, r, voorstel, voor, stemmen, nepWaarde: waarde(staat, prijzen), restNep: (staat.positions?.[r.asset]?.qty || 0) * prijzen[r.asset], stemmers: stemmers.length, bezit: bezitEcht, profiel, markten, signaalVan, bitvavoKoersen, roundId: round.id, nu });
+              await db.insertMessages([msg('systeem', { text: o.tekst, action: { echt: o.opdracht ? { opdracht: o.opdracht.id, bedrag: o.opdracht.bedrag } : { reden: o.reden } } })]);
+              if (o.opdracht) {
+                trade = { ...trade, naarJou: o.opdracht.id };
+                tradeMelding = { ...tradeMelding, titel: `${tradeMelding.titel} · wil je dit ook?`, tekst: `${tradeMelding.tekst} Met je echte geld: ${o.wat}. Tik om uit te voeren of af te wijzen.`, url: './#advies' };
+              }
+            } catch (e) { log('⚠ voorstel voor echt geld mislukt:', e.message); }
+          }
         } else {
           uitkomst = 'HUISREGEL';
           await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Aangenomen met ${voor} stemmen, maar geblokkeerd: ${r.reden}.`, action: { uitkomst, voor } })]);
@@ -339,7 +385,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       } else {
         uitkomst = 'AFGEWEZEN';
         onthoudAfwijzing(staat, voorstel, prijzen[voorstel.asset], voor, nu);
-        await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Afgewezen: ${voor} van ${actief.length} voor, ${nodig} nodig${voorstel.uitPot ? ' (geld uit de dividendpot)' : ''}${echt && nodig === 7 ? ' (7 nodig: meer dan €200 of een munt buiten de top 10)' : ''}.`, action: { uitkomst, voor } })]);
+        await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: voorstel.regel ? `Afgewezen: ${tegen} van ${stemmen.length} stemden tegen de trendregel (${CONFIG.stemmenNodig} nodig om af te wijken).` : `Afgewezen: ${voor} van ${stemmen.length} voor, ${nodig} nodig${voorstel.uitPot ? ' (geld uit de dividendpot)' : ''}${stemmers.length < actief.length ? ` (na de eerste stemronde gestopt)` : ''}.`, action: { uitkomst, voor, tegen, regel: !!voorstel.regel } })]);
       }
       // 9b. Uitleg in gewone taal: waarom, en wat verwachten we (komt in de app en in de melding)
       if (stemmen?.length) {
@@ -360,7 +406,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     staat.laatsteZitting = { t: nu.toISOString(), prijzen: { ...prijzen }, vangnet: Object.entries(staat.positions || {}).filter(([s, p]) => { const r = p.qty * (prijzen[s] || 0) / p.cost - 1; return p.cost > 0 && (r <= CONFIG.stopLoss + 0.02 || r >= CONFIG.winstDoel - 0.02); }).map(([s]) => s) };
     const v = waarde(staat, prijzen), b = benchWaarde(staat, prijzen);
     bewaarIn(staat); await db.saveState(staat);
-    if (!echt) await db.insertSnapshot({ t: nu.toISOString(), value: round2(v), cash: round2(staat.cash), bench: round2(b) });   // bij echt geld zet de 5-minutencheck de grafiekpunten
+    await db.insertSnapshot({ t: nu.toISOString(), value: round2(v), cash: round2(staat.cash), bench: round2(b) });
     await db.upsertTraders(actief.map(t => ({
       id: t.id, goed: (t.goed || 0) + (stats[t.id]?.goed || 0), fout: (t.fout || 0) + (stats[t.id]?.fout || 0),
       voor: (t.voor || 0) + (stats[t.id]?.voor || 0), tegen: (t.tegen || 0) + (stats[t.id]?.tegen || 0), bronnen: (t.bronnen || 0) + (bronTeller[t.id] || 0),

@@ -2,6 +2,7 @@
 // Doel: vinden wat er na dagen draaien misgaat, en een schatting van de AI-kosten per week.
 //   node test/week-simulatie.js [dagen]
 
+process.env.VERKENNER = 'nee';   // deze test gaat over het debat zelf (elke trader een voorstel); de verkenner heeft een eigen test
 import assert from 'node:assert/strict';
 import { zittingscheck } from '../zittingscheck.js';
 import { geheugenDb, maakDb } from '../db.js';

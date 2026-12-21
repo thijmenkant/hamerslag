@@ -317,3 +317,27 @@ create policy "opdrachten beslissen" on opdrachten for update to authenticated
 grant select on opdrachten to authenticated;
 grant update (status, akkoord_at) on opdrachten to authenticated;
 grant all on opdrachten to service_role;
+
+-- De verkenner: elk idee dat hij bekeek, ook wat hij tegenhield (gemiste kansen). Na 3 dagen nagekeken:
+-- was het achteraf een goede trade geweest? Zo zien we of het filter te streng is. Alleen de motor schrijft.
+create table if not exists ideeen (
+  id bigint generated always as identity primary key,
+  t timestamptz not null default now(),
+  round_id bigint,
+  asset text not null,
+  actie text not null,
+  bron text,
+  status text not null,          -- 'debat' (doorgelaten), 'tegengehouden' (rekensom niet positief), 'geblokkeerd' (huisregel)
+  reden text,
+  prijs numeric,
+  stop numeric, doel numeric,
+  kans numeric, basiskans numeric, ev numeric,
+  na3_prijs numeric, na3_rendement numeric, goed boolean, nagekeken_at timestamptz
+);
+create index if not exists ideeen_open on ideeen (t) where goed is null;
+alter table ideeen enable row level security;
+revoke all on ideeen from anon, authenticated;
+drop policy if exists "ideeen lezen" on ideeen;
+create policy "ideeen lezen" on ideeen for select to authenticated using (true);
+grant select on ideeen to authenticated;
+grant all on ideeen to service_role;
