@@ -1,6 +1,7 @@
 // Dagvoorspelling: elke middag (na 14:00 NL, vóór de Amerikaanse beurs opengaat) kijken de traders 1 tot 7 dagen vooruit.
 // Alleen voorspellen, NIET handelen: zo meten we eerst of het iets oplevert (scorebord in de app, tab Voorspel).
 // Eén goedkope AI-vraag per dag. Verlopen voorspellingen worden vanzelf nagekeken met de koers van dat moment.
+import { boek as boekKostenIn, grenzen as kostenGrenzen, maandCode } from './kosten.js';
 import { CONFIG, MODELLEN, vindAsset, BEURS_DICHT, BEURS_KORT, RENTEBESLUIT } from './config.js';
 import { fetchCijferkalender, fetchMacro, cijferTitel, macroTitel } from './extra.js';
 import { fetchFearGreed } from './sources.js';
@@ -147,7 +148,8 @@ export async function dagvoorspelling({ db, llm, nu = new Date(), forceer = fals
   if (!forceer && uurNL < 14) return { gemaakt: false, reden: 'nog geen 14:00' };
   if (!db.heeftDagvoorspelling || (await db.heeftDagvoorspelling(datum))) return { gemaakt: false, reden: 'vandaag al gedaan' };
   const staat = await db.loadState();
-  if (staat?.kosten?.gestopt) return { gemaakt: false, reden: 'budget op' };
+  if (CONFIG.voorspellerPauze) return { gemaakt: false, reden: 'gepauzeerd' };   // open voorspellingen worden hierboven nog wel nagekeken
+  if (staat?.kosten?.maand === maandCode(nu) && kostenGrenzen(staat.kosten).zittingenDicht) return { gemaakt: false, reden: 'budget op' };
 
   const alle = await db.loadMarket();
   const bezit = Object.keys(staat?.positions || {});
@@ -172,7 +174,7 @@ export async function dagvoorspelling({ db, llm, nu = new Date(), forceer = fals
 
   const usdStart = llm.verbruik?.usd || 0;
   const lessen = await veilig(() => db.nagekekenVoorspellingen ? db.nagekekenVoorspellingen(new Date(nu - 14 * 864e5).toISOString()) : [], []);
-  const j = await llm.vraagJson(voorspelPrompt({ nu, markt, koppen: koppen.slice(0, 40), agenda: agendaIn, macro, angst, lessen: lessen.slice(0, 15), dag, wedmarkten }), { maxTokens: 5000, model: VOORSPEL_MODEL, effort: 'medium' });
+  const j = await llm.vraagJson(voorspelPrompt({ nu, markt, koppen: koppen.slice(0, 40), agenda: agendaIn, macro, angst, lessen: lessen.slice(0, 15), dag, wedmarkten }), { maxTokens: 5000, model: VOORSPEL_MODEL, effort: 'medium', onderdeel: 'voorspeller' });
   const tickers = new Set(markt.map(m => m.symbol)), lijstT = x => (Array.isArray(x) ? x : []).map(String).filter(t => tickers.has(t)).slice(0, 4);
   const themas = (Array.isArray(j.themas) ? j.themas : []).filter(x => x?.onderwerp).slice(0, 4).map(x => ({
     onderwerp: String(x.onderwerp).slice(0, 80), effect: String(x.effect || '').slice(0, 240),
@@ -205,7 +207,7 @@ export async function dagvoorspelling({ db, llm, nu = new Date(), forceer = fals
   if ((extra > 0 || wedVoorstel.length) && db.saveState) {
     const st = await db.loadState();
     if (st) {
-      if (st.kosten && extra > 0) { st.kosten.usd = (st.kosten.usd || 0) + extra; st.kosten.eur = Math.round(st.kosten.usd * (st.kosten.usdEur || 0.93) * 100) / 100; }
+      if (extra > 0) boekKostenIn(st, { voorspeller: extra }, nu);
       st.wedVoorstellen = { datum, lijst: wedVoorstel };   // de wedronde in de nieuwscheck plaatst ze
       await db.saveState(st);
     }

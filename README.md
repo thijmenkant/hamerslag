@@ -95,7 +95,7 @@ Tabblad **Variables** → *New repository variable*:
 
 | Naam | Waarde |
 |---|---|
-| `BUDGET_EUR` | `25` |
+| `BUDGET_EUR` | `20` |
 | `SEC_CONTACT` | je e-mailadres (de SEC vraagt dit van iedereen die hun gratis meldingen ophaalt) |
 | `APP_URL` | de link van je app (vul je in na stap 7) |
 
@@ -277,6 +277,7 @@ node test/extrabronnen.js       # nieuws per aandeel, cijferkalender, SEC, FRED 
 node test/advies.js             # Mijn advies: Bitvavo-handtekening, aankoopprijzen, advies en seintjes
 node test/uitvoeren.js          # Uitvoeren: voorstel → akkoord → order, grenzen, koerscheck, noodstop, fouten
 node test/echtgeld.js           # Echt geld: kern, risicobewaker, signalen, noodrem, maatstaf, zitting → voorstel → order + stop-loss
+node test/kosten.js             # Kostenmeter: per onderdeel, nieuwe maand, stop zittingen op €18, alles op €20
 ```
 
 De weeksimulatie laat ook zien hoeveel zittingen er komen en wat het ongeveer kost.

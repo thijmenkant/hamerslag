@@ -11,7 +11,7 @@
 // Verder: de maatstaf (alles op dag 1 in 65% BTC / 35% ETH en niets meer doen), de noodrem bij 15% verlies,
 // een grafiekpunt per uur en elke zondag een weekoverzicht.
 
-import { ECHT, ADVIES, vindAsset } from './config.js';
+import { CONFIG, ECHT, ADVIES, vindAsset } from './config.js';
 import { standUitBezit, koopRuimte, grenzen, isKern, maakOpdracht, magUitvoeren } from './uitvoeren.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -80,7 +80,7 @@ ${stand.noodrem ? '\nNOODREM STAAT AAN: de portefeuille staat meer dan 15% onder
 HET PLAN EN DE REGELS (echt geld, gemiddeld risico${profiel.risico ? `; profiel van de eigenaar: ${profiel.risico}` : ''}):
 - Alleen KOOP of VERKOOP van crypto die op Bitvavo staat. Geen SHORT, geen DEKKEN, geen aandelen of ETF's, geen dividendpot. BTC en ETH niet: die horen bij de kern.
 - KOOP: €${ECHT.minTrade} tot ${eur(Math.min(g.perOrder, ECHT.maxAnderMunt * stand.basis))}. Hoogstens ${ECHT.maxAnderMunt * 100}% van het totaal in één munt, hoogstens ${ECHT.maxActieveMunten} munten tegelijk in het actieve deel, hoogstens ${ECHT.maxAankopenPerWeek} aankopen per week (nu ${week.length}), en altijd ${ECHT.buffer * 100}% in euro laten staan.
-- Een voorstel heeft minstens ${ECHT.minSignalen} van deze 5 signalen in dezelfde richting nodig, anders wordt het niet in stemming gebracht: (1) trend, (2) RSI onder 35 voor kopen of boven 70 voor verkopen, (3) belangrijk nieuws van de laatste 24 uur over de munt, (4) angstmeter op extreme angst (kopen) of extreme hebzucht (verkopen), (5) dagvoorspelling van minstens 60% in die richting. Noem in je uitleg welke signalen je ziet.
+- Een voorstel heeft minstens ${ECHT.minSignalen} van deze 5 signalen in dezelfde richting nodig, anders wordt het niet in stemming gebracht: (1) trend, (2) RSI onder 35 voor kopen of boven 70 voor verkopen, (3) belangrijk nieuws van de laatste 24 uur over de munt, (4) angstmeter op extreme angst (kopen) of extreme hebzucht (verkopen), (5) dagvoorspelling van minstens 60% in die richting. Noem in je uitleg welke signalen je ziet.${CONFIG.voorspellerPauze ? ' LET OP: de dagvoorspeller staat op pauze, dus signaal (5) bestaat nu niet: het is minstens 2 van de 4.' : ''}
 - Bij KOOP: geef "stop" en "doel" in procenten. Het doel is minstens 2× de stop (standaard stop ${ECHT.stop * 100} en doel ${ECHT.doel * 100}). De stop wordt een echte order op Bitvavo.
 - Stemmen: 6 van de 10 voor, 7 bij meer dan €${ECHT.extraStemBoven} of een munt buiten de top ${ECHT.topRank}.
 - Kosten ± 0,25% per order (heen en terug 0,5%): een trade moet dat terugverdienen. Dezelfde munt niet binnen ${ECHT.afkoelUren} uur opnieuw.
@@ -114,7 +114,7 @@ export function risicobewaker({ bezit, profiel, stand, markt, opdrachten = [], s
       if (r.bedrag < ECHT.minTrade) return `geen ruimte voor €${ECHT.minTrade}: ${r.reden}`;
     }
     const sig = signaalVan(asset, actie === 'KOOP' ? 'op' : 'neer');
-    if (sig.length < ECHT.minSignalen) return `te weinig signalen (${sig.length} van 5, minstens ${ECHT.minSignalen} nodig)`;
+    if (sig.length < ECHT.minSignalen) return `te weinig signalen (${sig.length} van ${CONFIG.voorspellerPauze ? 4 : 5}, minstens ${ECHT.minSignalen} nodig)`;
     return null;
   };
 }

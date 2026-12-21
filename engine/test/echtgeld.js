@@ -89,7 +89,7 @@ const llmNiets = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('ge
   assert.match(bw()('SHORT', 'SOL'), /alleen kopen of verkopen/);
   assert.match(bw()('KOOP', 'SPY'), /alleen crypto/);
   assert.equal(bw()('KOOP', 'DOGE'), null, 'DOGE: 2 signalen, ruimte genoeg');
-  assert.match(bw({ signaalVan: sig1 })('KOOP', 'DOGE'), /te weinig signalen \(1 van 5/);
+  assert.match(bw({ signaalVan: sig1 })('KOOP', 'DOGE'), /te weinig signalen \(1 van 4/);
   assert.match(bw()('KOOP', 'SOL'), /geen ruimte/, 'SOL zit al op €250 van max €290 (10%)');
   assert.match(bw({ opdrachten: [{ asset: 'DOGE', status: 'uitgevoerd', uitgevoerd_at: na(-60 * 20).toISOString() }] })('KOOP', 'DOGE'), /48 uur/);
   assert.match(bw({ opdrachten: [1, 2, 3].map(i => ({ asset: 'X' + i, soort: 'actief', kant: 'koop', status: 'uitgevoerd', t: na(-60 * 24 * i).toISOString(), uitgevoerd_at: na(-60 * 24 * i).toISOString() })) })('KOOP', 'DOGE'), /3 aankopen deze week/);

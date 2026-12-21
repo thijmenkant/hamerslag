@@ -115,8 +115,8 @@ db.data.trades.push({ id: 8, t: new Date(nu.getTime() + 1300e3).toISOString(), a
 await adviesCheck({ db, llm, push, nu: new Date(nu.getTime() + 1500e3), ...bezitOpties });
 assert.equal(db.data.adviezen.filter(x => x.soort === 'seintje').length, 2);
 
-// budget op: vraag wordt netjes geweigerd
-db.data.state.kosten.gestopt = true;
+// budget op: tot €18 mogen jouw vragen nog (de reserve), bij €20 wordt de vraag netjes geweigerd
+db.data.state.kosten.eur = 20;
 db.data.adviezen.push({ id: 99, t: nu.toISOString(), vraag: 'nog een vraag', soort: 'vraag', status: 'wacht' });
 await adviesCheck({ db, llm, push, nu: new Date(nu.getTime() + 1800e3), ...bezitOpties });
 assert.equal(db.data.adviezen.find(x => x.id === 99).status, 'geweigerd');

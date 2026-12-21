@@ -3,11 +3,11 @@ import { meld } from './bronstatus.js';
 
 import { CONFIG, env, prijsVan } from './config.js';
 
-export let verbruik = { input: 0, output: 0, calls: 0, usd: 0 };
+export let verbruik = { input: 0, output: 0, calls: 0, usd: 0, per: {} };   // per: dollars per onderdeel (zie kosten.js)
 
 // effort: hoe lang het model eerst 'nadenkt'. Dat denkwerk zie je niet, maar je betaalt het wel als output.
 // Zonder deze instelling denkt Sonnet 5.5 op stand 'high': dat was een groot deel van de kosten.
-export async function vraagJson(prompt, { maxTokens = 2500, temperature = 0.8, vastDeel = null, model = CONFIG.model, effort = CONFIG.effort } = {}) {
+export async function vraagJson(prompt, { maxTokens = 2500, temperature = 0.8, vastDeel = null, model = CONFIG.model, effort = CONFIG.effort, onderdeel = 'overig' } = {}) {
   const key = env('ANTHROPIC_API_KEY');
   if (!key) throw new Error('ANTHROPIC_API_KEY ontbreekt');
   let laatsteFout, herstel = null, tokens = maxTokens, metEffort = !!effort;
@@ -38,7 +38,8 @@ export async function vraagJson(prompt, { maxTokens = 2500, temperature = 0.8, v
       }
       const u = j.usage || {}, p = prijsVan(model);
       verbruik.calls++; verbruik.input += u.input_tokens || 0; verbruik.output += u.output_tokens || 0;
-      verbruik.usd += ((u.input_tokens || 0) * p.in + (u.output_tokens || 0) * p.uit + (u.cache_creation_input_tokens || 0) * p.schrijf + (u.cache_read_input_tokens || 0) * p.lees) / 1e6;
+      const usd = ((u.input_tokens || 0) * p.in + (u.output_tokens || 0) * p.uit + (u.cache_creation_input_tokens || 0) * p.schrijf + (u.cache_read_input_tokens || 0) * p.lees) / 1e6;
+      verbruik.usd += usd; verbruik.per[onderdeel] = (verbruik.per[onderdeel] || 0) + usd;
       const tekst = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
       meld('anthropic', true, { aantal: `${verbruik.calls} aanroepen` });
       try { return parseJson(tekst); }

@@ -6,7 +6,9 @@ export const env = (k, d = undefined) => (process.env[k] === undefined || proces
 
 export const CONFIG = {
   model: env('CLAUDE_MODEL', 'claude-haiku-5-5'),   // voorstellen, debat en controle (snel en goedkoop)
-  budgetEur: Number(env('BUDGET_EUR', 25)),          // harde stop per maand voor de AI-kosten
+  budgetEur: Number(env('BUDGET_EUR', 20)),          // harde stop per maand voor ALLE AI-kosten
+  adviesReserve: 2,                                  // zittingen stoppen €2 eerder: dat is voor je eigen adviesvragen
+  voorspellerPauze: env('VOORSPELLER_PAUZE', 'ja') !== 'nee',   // pauze: 37% goed bij een basiskans van 51% (dec 2026)
   spaarstandVanaf: 0.7,                              // vanaf 70% van het budget stemmen ook de Sonnet-traders met Haiku
   effort: env('AI_EFFORT', 'low'),                   // hoe lang de modellen eerst nadenken (betaald als output): low = kort en goedkoop
   startKapitaal: 1000,          // euro nepgeld

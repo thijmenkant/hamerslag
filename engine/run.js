@@ -6,6 +6,7 @@ import { bewaarIn } from './bronstatus.js';
 //   node run.js            → echte ronde (met sleutels uit de omgeving)
 //   DRY_RUN=1 node run.js  → oefenronde zonder internet en zonder database
 
+import { kostenVan, grenzen as kostenGrenzen, boek as boekKostenIn, meter as kostenMeter } from './kosten.js';
 import { CONFIG, SYMS, RADAR_MAX, ZITTING, vindAsset, env, MODELLEN, START_MODEL } from './config.js';
 import { fetchDagkoersen, dagIndicatoren, dagRegel } from './dagdata.js';
 import { fetchWedmarkten } from './wedmarkt.js';
@@ -92,19 +93,18 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   if (!staat) { staat = nieuweStaat(prijzen); log('nieuwe portefeuille met €1.000 nepgeld'); }
   for (const s of SYMS) if (!staat.bench?.[s] && prijzen[s]) (staat.bench ||= {})[s] = prijzen[s];
 
-  // 3b. Kostenmeter: harde stop op het maandbudget, spaarstand vanaf 70%
-  const maand = maandCode(nu);
-  if (staat.kosten?.maand !== maand) staat.kosten = { maand, usd: 0, eur: 0 };
-  staat.kosten.usdEur = ruw.usdEur?.koers || staat.kosten.usdEur || 0.93;
-  staat.kosten.budget = CONFIG.budgetEur;
-  if (staat.kosten.eur >= CONFIG.budgetEur) {
-    if (!staat.kosten.gestopt) { staat.kosten.gestopt = true; await push({ titel: 'Hamerslag pauzeert', tekst: `Het AI-budget van €${CONFIG.budgetEur} voor deze maand is op. Volgende maand gaat het vanzelf verder.`, prio: 5 }); }
+  // 3b. Kostenmeter: zittingen stoppen op budget − reserve (de rest is voor jouw adviesvragen), spaarstand vanaf 70% daarvan
+  const kst = kostenVan(staat, nu, ruw.usdEur?.koers);
+  const grens = kostenGrenzen(kst);
+  if (grens.zittingenDicht) {
+    if (!kst.zittingenGestopt) { kst.zittingenGestopt = true; await push({ titel: 'Zittingen gepauzeerd: budget', tekst: `De zittingen hebben €${CONFIG.budgetEur - CONFIG.adviesReserve} van het AI-budget gebruikt. De laatste €${CONFIG.adviesReserve} is voor je eigen adviesvragen. Volgende maand gaat het vanzelf verder.`, prio: 5 }); }
+    if (grens.allesDicht) kst.gestopt = true;
     bewaarIn(staat); await db.saveState(staat);
-    log(`budget op: €${staat.kosten.eur.toFixed(2)} van €${CONFIG.budgetEur}, geen ronde`);
+    log(`budget zittingen op: €${kst.eur.toFixed(2)} van €${CONFIG.budgetEur - CONFIG.adviesReserve}, geen ronde`);
     await vg.stop();
     return { uitkomst: 'BUDGET' };
   }
-  const spaarstand = staat.kosten.eur >= CONFIG.budgetEur * CONFIG.spaarstandVanaf;
+  const spaarstand = grens.spaarstand;
 
   // 3c. Dividend en staking: extra opbrengsten naast koerswinst
   try { const dd = await dividendData(staat, nu); (dd?.fouten || []).forEach(f => log('⚠ dividend:', f)); }
@@ -116,11 +116,12 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   for (const d of dividendInfo(staat, radar, nu)) {
     pakket.push({ id: `B${pakket.length + 1}`, kind: 'dividend', publisher: d.soort === 'exact' ? 'Financial Modeling Prep' : 'Finnhub (schatting)', title: d.tekst, url: d.soort === 'exact' ? `https://financialmodelingprep.com/financial-summary/${d.sym}` : `https://finnhub.io/quote/${d.sym}`, published_at: nu.toISOString(), data: { sym: d.sym } });
   }
-  const startUsd = llm.verbruik?.usd || 0;
+  const sindsStart = kostenMeter(llm);
+  let geboekt = false;   // één keer boeken, ook als er na het boeken nog iets misgaat
   const boekKosten = async () => {
-    staat.kosten.usd += (llm.verbruik?.usd || 0) - startUsd;
-    staat.kosten.eur = Math.round(staat.kosten.usd * staat.kosten.usdEur * 100) / 100;
-    if (!staat.kosten.gemeld70 && staat.kosten.eur >= CONFIG.budgetEur * CONFIG.spaarstandVanaf) {
+    if (geboekt) return; geboekt = true;
+    boekKostenIn(staat, sindsStart(), nu);
+    if (!staat.kosten.gemeld70 && kostenGrenzen(staat.kosten).spaarstand) {
       staat.kosten.gemeld70 = true;
       await push({ titel: 'Hamerslag gaat zuiniger', tekst: `Het AI-budget voor deze maand is bijna op. De traders denken nu goedkoper na.`, prio: 4 });
     }
@@ -136,7 +137,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     const merged = actief.map(t => ({ ...t, goed: (t.goed || 0) + (stats[t.id]?.goed || 0), fout: (t.fout || 0) + (stats[t.id]?.fout || 0) }));
     const weg = kiesVertrekker(merged);
     if (weg) {
-      const raw = await llm.vraagJson(nieuweTraderPrompt({ ...weg.t, score: weg.score }, actief.filter(t => t.id !== weg.t.id)), { maxTokens: 500 });
+      const raw = await llm.vraagJson(nieuweTraderPrompt({ ...weg.t, score: weg.score }, actief.filter(t => t.id !== weg.t.id)), { maxTokens: 500, onderdeel: 'overig' });
       const nieuw = maakNieuweTrader(raw, traders.map(t => t.id), weg.t.model || START_MODEL[weg.t.id] || 'haiku');
       await db.upsertTraders([{ id: weg.t.id, active: false, left_at: nu.toISOString(), left_reason: `Score ${Math.round(weg.score * 100)}% na ${weg.n} beoordelingen` }, nieuw]);
       actief = [...actief.filter(t => t.id !== weg.t.id), nieuw];
@@ -195,7 +196,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   try {
     // 6. Voorstellen
     await db.updateRound(round.id, { phase: 'voorstel' });
-    const voorstellen = controleerVoorstellen(await llm.vraagJson(pitchPrompt(ctx + ctxAanleiding, radarVan(pakket)), { maxTokens: 2500 }), actief, pakket);
+    const voorstellen = controleerVoorstellen(await llm.vraagJson(pitchPrompt(ctx + ctxAanleiding, radarVan(pakket)), { maxTokens: 2500, onderdeel: 'debat' }), actief, pakket);
     voorstellen.forEach(p => telBronnen(p.id, p.bronnen));
     await db.insertMessages(voorstellen.map(p => msg('voorstel', { trader_id: p.id, text: p.uitleg, sources: p.bronnen, action: { actie: p.actie, asset: p.asset, bedrag: p.bedrag, overtuiging: p.overtuiging, geweigerd: p.geweigerd } })));
     // Herhaald voorstel? Kort geleden al afgewezen en sindsdien niets veranderd: niet opnieuw debatteren en stemmen.
@@ -237,7 +238,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       const naamVan = id => actief.find(t => t.id === id)?.name || id;
       const zegEva = async moment => {
         let b = null;
-        try { b = controleerEva(await llm.vraagJson(evaPrompt(goedeBeurten, actief, { moment }), { maxTokens: 700, temperature: 0.5, vastDeel: vastDebat, model: evaModel }), actief, pakket); }
+        try { b = controleerEva(await llm.vraagJson(evaPrompt(goedeBeurten, actief, { moment }), { maxTokens: 700, temperature: 0.5, vastDeel: vastDebat, model: evaModel, onderdeel: 'debat' }), actief, pakket); }
         catch (e) { log('⚠ voorzitter mislukt:', e.message); }
         if (!b && moment !== 'ingreep') b = { id: 'voorzitter', tekst: moment === 'open' ? `Ik open het debat over ${voorstel.actie} €${voorstel.bedrag} ${voorstel.asset}. ${naamVan(voorstel.door)}, u heeft het woord.` : 'Ik dank de leden. De beraadslaging is gesloten.', bronnen: [], emotie: 'zeker', woord: moment === 'open' ? [voorstel.door] : [] };
         if (!b) return [];
@@ -250,7 +251,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       for (let deel = 1; deel <= DELEN && traderBeurten < MAX_BEURTEN; deel++) {
         let lijst = [];
         try {
-          const r = controleerDebat(await llm.vraagJson(debatDeelPrompt(goedeBeurten, actief, { deel, delen: DELEN, woord, aantal: PER_DEEL[deel - 1] }), { maxTokens: 1500, vastDeel: vastDebat }), actief, pakket);
+          const r = controleerDebat(await llm.vraagJson(debatDeelPrompt(goedeBeurten, actief, { deel, delen: DELEN, woord, aantal: PER_DEEL[deel - 1] }), { maxTokens: 1500, vastDeel: vastDebat, onderdeel: 'debat' }), actief, pakket);
           geweigerd += r.geweigerd; lijst = r.beurten.filter(b => b.id !== 'voorzitter');
         } catch (e) { log(`⚠ debatdeel ${deel} mislukt:`, e.message); }
         if (lijst.length && goedeBeurten.at(-1)?.id === lijst[0].id) { lijst.shift(); geweigerd++; }   // niemand twee keer achter elkaar
@@ -260,7 +261,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
         const teChecken = lijst.filter(b => !b.geschrapt);
         if (teChecken.length) {
           try {
-            verwerkControle(await llm.vraagJson(controlePrompt(teChecken, pakket, actief), { maxTokens: 900, temperature: 0 }), teChecken)
+            verwerkControle(await llm.vraagJson(controlePrompt(teChecken, pakket, actief), { maxTokens: 900, temperature: 0, onderdeel: 'debat' }), teChecken)
               .forEach((o, i) => { if (!o.ok) teChecken[i].geschrapt = o.reden; });
           } catch (e) { log('⚠ bronnencontroleur mislukt, alleen cijfercheck gebruikt:', e.message); }
         }
@@ -292,7 +293,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       const vast = stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, { name: '', role: '', style: '' }).split('TAAK 3')[0];
       // Elke trader stemt met zijn eigen model. Opus en Fable stemmen met Sonnet (kosten); in de spaarstand stemt Sonnet met Haiku.
       const modelVan = t => { let k = t.model || START_MODEL[t.id] || 'haiku'; if (k === 'opus' || k === 'fable') k = 'sonnet'; if (spaarstand && k === 'sonnet') k = 'haiku'; return k; };
-      const losse = await Promise.all(actief.map(t => llm.vraagJson(stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, t).slice(vast.length), { maxTokens: 700, vastDeel: vast, model: MODELLEN[modelVan(t)].id })
+      const losse = await Promise.all(actief.map(t => llm.vraagJson(stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, t).slice(vast.length), { maxTokens: 700, vastDeel: vast, model: MODELLEN[modelVan(t)].id, onderdeel: 'stemmen' })
         .then(r => ({ ...r, id: t.id })).catch(e => { log(`⚠ stem ${t.id} (${modelVan(t)}) mislukt: ${e.message}`); return { id: t.id }; })));
       const stemmen = controleerStemmen({ stemmen: losse }, actief, pakket);
       stemmen.forEach(s => telBronnen(s.id, s.bronnen));

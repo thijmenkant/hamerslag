@@ -9,6 +9,7 @@
 //   3. seintjes: stop-loss of doel uit een advies geraakt, iets wat je hebt zakt hard,
 //      of het parlement doet een trade met een grote meerderheid → melding (en zo nodig een advies)
 
+import { boekVers, grenzen as kostenGrenzen, maandCode } from './kosten.js';
 import { ADVIES, CONFIG, beursOpen, vindAsset } from './config.js';
 import { assetsUitVraag } from './vraag.js';
 import { fetchBitvavo } from './sources.js';
@@ -162,20 +163,14 @@ export async function beantwoord({ db, llm, vraag, bezit, profiel, nu = new Date
   const ctx = await adviesContext({ db, vraag, bezit, profiel, nu });
   const start = llm.verbruik?.usd || 0;
   const uitv = profiel.uitvoeren === true ? { ...grenzen(profiel), plan: echtAan(profiel, bezit) } : null;
-  const j = await llm.vraagJson(adviesPrompt(vraag, ctx.tekst, uitv), { maxTokens: 4000, model: ADVIES.model, effort: ADVIES.effort });
+  const j = await llm.vraagJson(adviesPrompt(vraag, ctx.tekst, uitv), { maxTokens: 4000, model: ADVIES.model, effort: ADVIES.effort, onderdeel: 'advies' });
   const antwoord = { ...controleerAdvies(j, ctx), kop: null, kostenUsd: r2(((llm.verbruik?.usd || 0) - start) * 1e4) / 1e4 };
   antwoord.kop = kopVan(antwoord);
   return antwoord;
 }
 
 // Kosten meetellen in de kostenmeter van de app (net als de dagvoorspelling)
-async function boekKosten(db, usd) {
-  if (!(usd > 0) || !db.saveState) return;
-  const st = await db.loadState().catch(() => null);
-  if (!st?.kosten) return;
-  st.kosten.usd = (st.kosten.usd || 0) + usd; st.kosten.eur = Math.round(st.kosten.usd * (st.kosten.usdEur || 0.93) * 100) / 100;
-  await db.saveState(st);
-}
+const boekKosten = (db, usd, nu) => boekVers(db, { advies: usd }, nu);
 
 // ---------- 3. De check (elke 5 minuten) ----------
 export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOpties = {}, ...bezitOpties } = {}) {
@@ -201,7 +196,7 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOptie
     await db.zetMijnBezit(bezit);
   }
   const staat = await db.loadState().catch(() => null);
-  const budgetOp = !!staat?.kosten?.gestopt;
+  const budgetOp = staat?.kosten?.maand === maandCode(nu) && kostenGrenzen(staat.kosten).allesDicht;   // de zittingen stoppen eerder: de laatste euro's zijn voor jou
 
   // Vragen van jou gaan voor
   const sinds24 = new Date(nu - 24 * 3600e3).toISOString();
@@ -212,7 +207,7 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOptie
     try {
       const a = await beantwoord({ db, llm, vraag: v.vraag, bezit, profiel, nu });
       await db.updateAdvies(v.id, { status: 'klaar', antwoord: a, behandeld_at: nu.toISOString() });
-      await boekKosten(db, a.kostenUsd);
+      await boekKosten(db, a.kostenUsd, nu);
       uit.beantwoord.push({ id: v.id, kop: a.kop });
       let knop = [];
       try { knop = (await maakVoorstellen({ db, advies: v, antwoord: a, bezit, profiel, nu })).filter(o => o.status === 'voorstel'); uit.voorstellen.push(...knop); }

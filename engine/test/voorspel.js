@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import { geheugenDb } from '../db.js';
 import { dagvoorspelling, kijkNa, beursAgenda, beoordeel } from '../voorspel.js';
+import { CONFIG } from '../config.js';
 
 const db = geheugenDb();
-await db.saveState({ cash: 875, positions: { SPY: { qty: 0.2 } }, kosten: { usd: 1, eur: 0.93, usdEur: 0.93 } });
+await db.saveState({ cash: 875, positions: { SPY: { qty: 0.2 } }, kosten: { maand: '2026-11', usd: 1, eur: 0.93, usdEur: 0.93 } });
 await db.upsertMarket([
   { symbol: 'SPY', name: 'S&P 500', kind: 'etf', price: 600, chg24h: 0.004 }, { symbol: 'BTC', name: 'Bitcoin', kind: 'crypto', price: 80000, chg24h: -0.03 },
   { symbol: 'GLD', name: 'Goud', kind: 'etf', price: 200, chg24h: 0 },
@@ -24,6 +25,9 @@ const bronnen = { koppen: async () => [{ title: 'Bitcoin slides', publisher: 'Co
   dagkoersen: async () => ({ SPY: Array.from({ length: 300 }, (_, i) => ({ d: `d${i}`, c: 500 + i - (i % 4 === 0 ? 3 : 0) })) }),
   wedmarkten: async () => [{ vraag: 'Fed verlaagt de rente in december?', kans: 30, einde: '2026-12-09', event: 'Fed december' }] };
 
+// Gepauzeerd (standaard sinds dec 2026): geen nieuwe voorspelling, wel nakijken
+assert.equal((await dagvoorspelling({ db, llm, bronnen, nu: new Date('2026-11-25T13:05:00Z') })).reden, 'gepauzeerd');
+CONFIG.voorspellerPauze = false;
 // 11:00 NL: nog niet
 assert.equal((await dagvoorspelling({ db, llm, bronnen, nu: new Date('2026-11-25T10:00:00Z') })).reden, 'nog geen 14:00');
 // 14:05 NL: wel

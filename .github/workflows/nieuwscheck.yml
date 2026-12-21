@@ -32,7 +32,7 @@ jobs:
           FMP_KEY: ${{ secrets.FMP_KEY }}
           FRED_KEY: ${{ secrets.FRED_KEY }}
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'claude-haiku-5-5' }}
-          BUDGET_EUR: ${{ vars.BUDGET_EUR || '25' }}
+          BUDGET_EUR: ${{ vars.BUDGET_EUR || '20' }}
           MODEL_HAIKU: ${{ vars.MODEL_HAIKU }}
           MODEL_SONNET: ${{ vars.MODEL_SONNET }}
           MODEL_OPUS: ${{ vars.MODEL_OPUS }}

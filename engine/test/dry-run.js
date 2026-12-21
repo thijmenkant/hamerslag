@@ -138,16 +138,17 @@ assert.equal(ruben.goed, 1, 'Ruben stemde voor en ETH steeg');
 assert.equal(mark.fout, 1, 'Mark stemde tegen en ETH steeg');
 console.log('Resultaat ronde 2:', r2);
 
-// Budget: boven 70% stemt Sonnet met Haiku, boven €50 stopt alles en komt er een melding
-d.state.kosten.eur = 20; const spaarNu = new Date(later.getTime() + 3600000);
+// Budget (€20): zittingen in de spaarstand vanaf 70% van €18 (Sonnet stemt met Haiku), stop bij €18 (de laatste €2 is voor jouw advies)
+d.state.kosten.eur = 14; const spaarNu = new Date(later.getTime() + 3600000);
 for (const k in modellen) delete modellen[k];
 await ronde({ db, bronnen, llm, beurtPauze: 0, nu: spaarNu });
 assert.equal(modellen.noor, 'claude-haiku-5-5', 'spaarstand: Sonnet wordt Haiku'); assert.equal(modellen.sven, 'claude-haiku-5-5');
 const meldingen = [];
-d.state.kosten.eur = 26;
+d.state.kosten.eur = 18.2;
 const rb = await ronde({ db, bronnen, llm, beurtPauze: 0, nu: new Date(spaarNu.getTime() + 3600000), push: async m => meldingen.push(m) });
-assert.equal(rb.uitkomst, 'BUDGET'); assert.ok(meldingen.some(m => m.titel.includes('pauzeert')), 'pushmelding bij budget op');
-d.state.kosten.eur = 0; d.state.kosten.gestopt = false; d.state.kosten.gemeld70 = false;
+assert.equal(rb.uitkomst, 'BUDGET'); assert.ok(meldingen.some(m => m.titel.includes('gepauzeerd')), 'pushmelding bij budget op');
+assert.ok(!d.state.kosten.gestopt, 'advies mag nog: de reserve');
+d.state.kosten.eur = 0; d.state.kosten.usd = 0; d.state.kosten.gestopt = false; d.state.kosten.zittingenGestopt = false; d.state.kosten.gemeld70 = false;
 
 // ---------- Dividend, dividendpot en staking ----------
 {
