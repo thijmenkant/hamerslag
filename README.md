@@ -215,7 +215,7 @@ Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat z
 - **Het advies** komt van Sonnet 5.5, dat wat langer nadenkt dan bij de zittingen (± 3 cent per advies, telt mee in de kostenmeter). Het krijgt mee: je profiel, je echte bezit met aankoopprijzen, de koersen, het nieuws van de laatste 24 uur, de dagvoorspelling, wat het parlement deed en **hoe vaak het parlement tot nu toe gelijk had**. Je krijgt per actie een bedrag, waar je het doet (crypto op Bitvavo, aandelen en ETF's bij je broker), een stop-loss en een koersdoel, plus waarom, wat er mis kan gaan en wanneer het advies niet meer klopt.
 - **Huisregels voor echt geld:** nooit meer dan 25% van je beleggingsbedrag in één losse munt of één los aandeel, geen lenen, geen hefboom, niet short gaan, grote bedragen in delen. 'Wachten' is een gewoon advies.
 - **Je profiel** (tabblad Advies → Mijn profiel): hoeveel je wilt beleggen, maandelijkse inleg, risico, termijn en wat je bij een broker hebt.
-- **Seintjes** (aan/uit in je profiel): een gratis melding als een stop-loss of doel uit een advies geraakt wordt; een automatisch advies als iets wat je bezit in 24 uur 10% of meer zakt, of als het parlement met 8 of meer van de 10 stemmen handelt. Hoogstens 3 automatische adviezen per dag.
+- **Seintjes** (aan/uit in je profiel): een gratis melding als een stop-loss of doel uit een advies geraakt wordt; een automatisch advies (altijd met melding) als iets wat je bezit in 24 uur 10% of meer zakt; en een automatisch advies als het parlement met 8 of meer van de 10 stemmen handelt (alleen een melding als het advies is om iets te doen). Hoogstens 3 automatische adviezen per dag.
 - **Grenzen:** 20 vragen per 24 uur. Is het AI-budget op, dan pauzeert ook het advies.
 
 **Instellen:**

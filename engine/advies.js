@@ -190,7 +190,8 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), ...bezitOpti
       await boekKosten(db, a.kostenUsd);
       uit.beantwoord.push({ id: v.id, kop: a.kop });
       log(`ADVIES "${v.vraag}": ${a.kop} (${a.zekerheid ?? '?'}% zeker)`);
-      const stil = v.soort === 'seintje' && a.acties.every(x => ['WACHTEN', 'NIET DOEN', 'HOUDEN'].includes(x.actie));
+      // Een seintje over een trade van het parlement blijft stil als het advies 'wachten' of 'houden' is; een harde daling meldt altijd
+      const stil = v.soort === 'seintje' && /^Het parlement/.test(v.vraag) && a.acties.every(x => ['WACHTEN', 'NIET DOEN', 'HOUDEN'].includes(x.actie));
       if (!stil) await push?.({ titel: v.soort === 'seintje' ? `Seintje: ${a.kop}` : `Je advies: ${a.kop}`, tekst: a.kort, url: './#advies', prio: v.soort === 'seintje' ? 4 : 3, db });
     } catch (e) {
       log('⚠ advies mislukt:', e.message);
