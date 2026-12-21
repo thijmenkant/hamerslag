@@ -17,7 +17,7 @@ export const VERKENNER = {
   maxAfwijking: 0.15,   // Haiku mag de kans hooguit 15 procentpunt verschuiven
   kostenPerKant: 0.0025,
   maxKansen: 3,         // hoogstens 3 kansen gaan door naar het debat (de beste op tafel)
-  kern: ['BTC', 'ETH'], // in het plan zijn dit vaste posities: geen debat
+  kern: ['BTC'], // in het plan zijn dit vaste posities: geen debat
 };
 
 const r4 = v => Math.round(v * 1e4) / 1e4;

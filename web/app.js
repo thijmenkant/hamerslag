@@ -301,11 +301,11 @@ async function verversMeldingen() {
 }
 
 // ---------- ECHT GELD: het parlement belegt je Bitvavo-geld (elke order pas na jouw tik) ----------
-// Zichtbaar zodra Bitvavo gekoppeld is. De kern (BTC/ETH) loopt via 'Uitvoeren'; het parlement oefent met nepgeld
+// Zichtbaar zodra Bitvavo gekoppeld is. De kern (Bitcoin) loopt via 'Uitvoeren'; het parlement oefent met nepgeld
 // en stuurt aangenomen voorstellen als 'wil je dit ook?' naar jou als dat in je profiel aan staat.
 const echtAan = () => !!A?.bezit?.bitvavo?.ok;
 const tabVan = () => (location.hash || '#home').slice(1);
-const KERN = { BTC: 0.35, ETH: 0.20 };
+const KERN = { BTC: 0.50 };   // de kern is alleen Bitcoin
 function echtStand() {
   const b = A.bezit, pos = (b.posities || []).filter(p => p.waar === 'Bitvavo').sort((x, y) => (y.waarde || 0) - (x.waarde || 0));
   const eurVrij = Number(b.bitvavo?.eur || 0), waarde = eurVrij + pos.reduce((a, p) => a + (p.waarde || 0), 0);
@@ -320,7 +320,7 @@ const echtSnaps = () => A?.snapshots || A?.bezit?.grafiek || [];   // je echte g
 const openVoorstellen = () => (A?.opdrachten || []).filter(o => o.status === 'voorstel' && new Date(o.geldig_tot) > new Date());
 const wachtKaart = (open = openVoorstellen()) => { return open.length ? `<div class="card echt-wacht"><div class="card-h"><h2>Wacht op jou <span class="pill">${open.length}</span></h2><span class="mut" style="font-size:12px">pas na jouw tik koopt Hamerslag</span></div><div class="card-b">${open.map(opdrachtBlok).join('')}</div></div>` : ''; };
 const noodremBalk = s => s.noodrem ? `<div class="alarm rood"><b>Noodrem staat aan</b><span>Je geld staat meer dan 15% onder je inleg. Het parlement koopt niets tot het boven −10% herstelt. Verkopen en advies vragen kan wel.</span></div>` : '';
-const tovNiets = s => s.bench != null ? `<span title="Wat je had gehad als je op dag 1 65% Bitcoin en 35% Ethereum had gekocht en niets meer had gedaan"><b class="${s.waarde - s.bench >= 0 ? 'up' : 'dn'}">${s.waarde - s.bench >= 0 ? '+' : '−'}${eur(Math.abs(s.waarde - s.bench), 0)}</b> t.o.v. niets doen</span>` : '';
+const tovNiets = s => s.bench != null ? `<span title="Wat je had gehad als je op dag 1 alles in Bitcoin had gestoken en niets meer had gedaan"><b class="${s.waarde - s.bench >= 0 ? 'up' : 'dn'}">${s.waarde - s.bench >= 0 ? '+' : '−'}${eur(Math.abs(s.waarde - s.bench), 0)}</b> t.o.v. niets doen</span>` : '';
 function tekenEchtLijn(c, opties) {
   const s = echtStand(), pts = echtSnaps();
   lijn(c, [
@@ -332,8 +332,7 @@ function echtDelen(s) {
   const waardeVan = sym => s.pos.find(p => p.sym === sym)?.waarde || 0;
   const actief = s.pos.filter(p => !KERN[p.sym]).reduce((a, p) => a + (p.waarde || 0), 0);
   return [
-    { naam: 'Bitcoin', sub: 'kern', val: waardeVan('BTC'), doel: KERN.BTC, kleur: '#F25600', tekst: 'doel 35%' },
-    { naam: 'Ethereum', sub: 'kern', val: waardeVan('ETH'), doel: KERN.ETH, kleur: '#0891B2', tekst: 'doel 20%' },
+    { naam: 'Bitcoin', sub: 'kern', val: waardeVan('BTC'), doel: KERN.BTC, kleur: '#F25600', tekst: 'doel 50%' },
     { naam: 'Actief deel', sub: 'jouw ja op voorstellen', val: actief, doel: 0.30, kleur: '#059669', tekst: 'max 30%' },
     { naam: 'Euro', sub: 'buffer', val: s.eurVrij, doel: 0.10, kleur: '#94A3B8', tekst: 'min 10%' },
   ];
@@ -355,14 +354,14 @@ function renderEchtPortefeuille() {
         <div class="money"><span class="cur">€</span><span class="big">${heel}</span><span class="cents">,${cent}</span></div>
         <div class="chips">${s.r != null ? `<span class="chip ${s.r >= 0 ? 'up' : 'dn'}">${eur(s.waarde - s.inleg)} · ${pct(s.r)} op ${eur(s.inleg, 0)} inleg</span>` : ''}${s.bench != null ? `<span class="chip">niets doen: ${eur(s.bench, 0)}</span>` : ''}</div>
         <canvas id="pfChart" style="height:190px" aria-label="Je geld tegen niets doen"></canvas>
-        <div class="legend" style="grid-template-columns:repeat(2,auto);justify-content:start;gap:8px 18px"><span><i style="background:#F25600"></i>Parlement + jij</span><span><i style="background:#A3AAC2"></i>Niets doen (65% BTC, 35% ETH)</span></div>
+        <div class="legend" style="grid-template-columns:repeat(2,auto);justify-content:start;gap:8px 18px"><span><i style="background:#F25600"></i>Parlement + jij</span><span><i style="background:#A3AAC2"></i>Niets doen (alles in Bitcoin)</span></div>
         ${s.sinds ? `<p class="mut adv-klein" style="margin:8px 0 0">Gemeten sinds ${dag(s.sinds)}. Stortingen tellen bij allebei mee.</p>` : ''}
       </div>
       <div class="card"><div class="card-h"><h2>Verdeling volgens plan</h2><span class="mut" style="font-size:12px">streepje = doel</span></div>
         <div class="card-b">${verdelingHtml(s)}
         <p class="mut adv-klein" style="margin:10px 0 0">De kern wordt één keer per maand bijgesteld als hij 5 procentpunt of meer afwijkt. Ook dat komt eerst bij jou langs.</p></div></div>
       <div class="card"><div class="card-h"><h2>Het plan</h2></div><div class="card-b adv-uitleg"><ul>
-        <li><b>Kern</b>: 35% Bitcoin, 20% Ethereum. Blijft staan, alleen bijstellen.</li>
+        <li><b>Kern</b>: 50% Bitcoin. Blijft staan, alleen bijstellen. Ethereum zit niet in de kern.</li>
         <li><b>Actief deel</b> (max 30%): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Ook je eigen adviezen kunnen hier landen.</li>
         <li><b>Grenzen</b>: andere munten max 10% per stuk, max 4 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50 per trade.</li>
         <li><b>Stop-loss en doel</b> bij elke aankoop. De stop-loss staat echt op Bitvavo.</li>
@@ -1218,7 +1217,7 @@ function kostenPerOnderdeel(k) {
   const per = Object.entries(k.onderdelen || {}).filter(([, usd]) => usd > 0).sort((a, b) => b[1] - a[1]);
   const koers = k.usdEur || 0.93, max = Math.max(...per.map(([, u]) => u), 1e-9);
   let deel = '';
-  if (echtAan()) { const s = echtStand(), actief = echtDelen(s)[2].val, ruimte = s.waarde * 0.30; deel = `<p class="mut" style="font-size:12px;margin-top:8px">Dat is ${pct(k.eur / ruimte, 1).replace('+', '')} van de ruimte voor je actief deel (30% = ${eur(ruimte, 0)})${actief > 0 ? ` en ${pct(k.eur / actief, 1).replace('+', '')} van wat er nu actief in staat (${eur(actief, 0)})` : ''}.</p>`; }
+  if (echtAan()) { const s = echtStand(), actief = echtDelen(s).find(d => d.naam === 'Actief deel').val, ruimte = s.waarde * 0.30; deel = `<p class="mut" style="font-size:12px;margin-top:8px">Dat is ${pct(k.eur / ruimte, 1).replace('+', '')} van de ruimte voor je actief deel (30% = ${eur(ruimte, 0)})${actief > 0 ? ` en ${pct(k.eur / actief, 1).replace('+', '')} van wat er nu actief in staat (${eur(actief, 0)})` : ''}.</p>`; }
   return per.length ? `<div class="ko-lijst">${per.map(([o, usd]) => `<div class="ko-rij"><span>${ONDERDEEL_NAAM[o] || esc(o)}</span><i><u style="width:${usd / max * 100}%"></u></i><b>€${nf(usd * koers)}</b></div>`).join('')}</div>${deel}` : deel;
 }
 function renderBronnen() {
@@ -1265,7 +1264,7 @@ const RISICO = [['voorzichtig', 'Voorzichtig', 'liever weinig schommeling'], ['g
 const HORIZON = ['minder dan 1 jaar', '1-3 jaar', '3-5 jaar', '5+ jaar'];
 const advOpen = () => (A?.adviezen || []).some(a => a.status === 'wacht' || a.status === 'bezig') || (A?.opdrachten || []).some(o => o.status === 'akkoord' || o.status === 'bezig');
 const tijdNL = t => new Date(t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
-const herkomst = o => o.soort === 'kern' ? `${esc(o.bron || 'Kern')} · volgens plan: ${o.asset === 'BTC' ? '35%' : '20%'} van je geld in ${o.asset === 'BTC' ? 'Bitcoin' : 'Ethereum'}` : o.soort === 'actief' ? `${esc(o.bron || 'Parlement')} · actief deel` : o.bron ? esc(o.bron) : '';
+const herkomst = o => o.soort === 'kern' ? `${esc(o.bron || 'Kern')} · volgens plan: ${o.asset === 'BTC' ? '50%' : '20%'} van je geld in ${o.asset === 'BTC' ? 'Bitcoin' : 'Ethereum'}` : o.soort === 'actief' ? `${esc(o.bron || 'Parlement')} · actief deel` : o.bron ? esc(o.bron) : '';
 const sigTekst = x => typeof x === 'string' ? x : x?.tekst || '';
 const opdrWat = o => o.kant === 'koop' ? `Koop ${eur(o.bedrag, 0)} ${o.asset}` : o.alles ? `Verkoop al je ${o.asset}` : `Verkoop ${eur(o.bedrag, 0)} ${o.asset}`;
 function opdrachtBlok(o) {
@@ -1368,7 +1367,7 @@ function profielKaart() {
         <label class="adv-check"><input type="checkbox" name="uitvoeren" ${p.uitvoeren === true ? 'checked' : ''}> Geef me een knop <b>Uitvoeren</b> bij koop- en verkoopadvies voor crypto. Pas na mijn tik plaatst Hamerslag de order op Bitvavo.</label>
         <div class="adv-h-rij twee"><label>Max per order (€) <input name="maxPerOrder" type="number" min="5" step="5" value="${esc(p.maxPerOrder ?? 500)}"></label><label>Max per week (€) <input name="maxPerWeek" type="number" min="5" step="5" value="${esc(p.maxPerWeek ?? 1000)}"></label></div>
         <label class="adv-check"><input type="checkbox" name="parlement" ${p.parlement === true ? 'checked' : ''}> <b>Stuur aangenomen voorstellen van het parlement ook naar mij</b>: het parlement oefent met nepgeld; wordt een voorstel aangenomen, dan krijg ik de vraag "wil je dit ook?" voor mijn echte geld (max 30% actief, altijd 10% euro).</label>
-        <p class="mut adv-klein" style="margin:4px 0 0">Altijd: Bitcoin max 35%, Ethereum max 25%, andere munten max 10%, 10% euro achter de hand. Niet uitvoeren als de koers 3% in je nadeel bewoog, en de knop vervalt na 3 uur. Uitzetten = noodstop: alles wat nog openstaat vervalt. Nodig: een Bitvavo-sleutel met "Inzien" + "Handelen" (nooit "Opnemen").</p>
+        <p class="mut adv-klein" style="margin:4px 0 0">Altijd: Bitcoin max 50%, andere munten (ook Ethereum) max 10%, 10% euro achter de hand. Niet uitvoeren als de koers 3% in je nadeel bewoog, en de knop vervalt na 3 uur. Uitzetten = noodstop: alles wat nog openstaat vervalt. Nodig: een Bitvavo-sleutel met "Inzien" + "Handelen" (nooit "Opnemen").</p>
       </fieldset>
       <fieldset><legend>Bezit bij je broker (aandelen, ETF's)</legend><p class="mut adv-klein" style="margin:0 0 6px">Bitvavo komt er vanzelf bij. Vul hier in wat je ergens anders hebt.</p><div id="handLijst">${h.map(rij).join('')}</div><button type="button" class="adv-plus" id="handPlus">+ Regel erbij</button></fieldset>
       <button class="btn" type="submit">Profiel bewaren</button><span class="adv-klein" id="profielMelding"></span>

@@ -1,6 +1,6 @@
 // Echt geld: het parlement belegt jouw geld op Bitvavo, volgens het plan (kern + actief deel + euro-buffer).
 //
-//   Kern       Bitcoin 35% en Ethereum 20%. Wordt meteen opgebouwd en 1× per maand bijgesteld (5%-punt afwijking).
+//   Kern       alleen Bitcoin, 50%. Wordt meteen opgebouwd en 1× per maand bijgesteld (5%-punt afwijking).
 //   Actief     hoogstens 30%: hier handelen de traders, in andere munten (elk ≤ 10%, hoogstens 4 tegelijk).
 //   Buffer     altijd minstens 10% in euro.
 //
@@ -8,7 +8,7 @@
 // dagvoorspelling), een stop en doel (doel ≥ 2× stop), 6 van de 10 stemmen (7 bij > €200 of een munt buiten de top 10),
 // de risicobewaker (deze code: alle regels, gratis en streng) en jouw tik in de app.
 //
-// Verder: de maatstaf (alles op dag 1 in 65% BTC / 35% ETH en niets meer doen), de noodrem bij 15% verlies,
+// Verder: de maatstaf (alles op dag 1 in Bitcoin en niets meer doen), de noodrem bij 15% verlies,
 // een grafiekpunt per uur en elke zondag een weekoverzicht.
 
 import { CONFIG, ECHT, ADVIES, vindAsset } from './config.js';
@@ -188,8 +188,11 @@ export async function echtBijhouden({ db, push, bezit, profiel, nu = new Date() 
   const prijzen = Object.fromEntries((bezit.posities || []).filter(p => p.prijs).map(p => [p.sym, p.prijs]).concat(Object.entries(bezit.prijzen || {})));
   if (!(stand.basis > 0) || !prijzen.BTC || !prijzen.ETH) return {};
   const inleg = Number(bezit.aankoop?.inleg) > 0 ? Number(bezit.aankoop.inleg) : null;
-  // 1. maatstaf: op dag 1 alles in 65% BTC / 35% ETH. Nieuwe stortingen gaan er tegen de koers van dat moment bij.
+  // 1. maatstaf: op dag 1 alles in Bitcoin (ECHT.maatstaf). Nieuwe stortingen gaan er tegen de koers van dat moment bij.
   let m = bezit.maatstaf;
+  // Plan veranderd (bijv. van BTC/ETH naar alleen Bitcoin)? Dan opnieuw beginnen met de nieuwe verdeling.
+  const zelfde = m?.units && Object.keys(m.units).sort().join() === Object.keys(ECHT.maatstaf).sort().join();
+  if (m && !zelfde) { log('maatstaf: plan veranderd, opnieuw gestart'); m = null; }
   if (!m) {
     const start = inleg || stand.basis;
     m = { t: nu.toISOString(), inleg: r2(start), units: Object.fromEntries(Object.entries(ECHT.maatstaf).map(([s, f]) => [s, start * f / prijzen[s]])) };
@@ -222,7 +225,7 @@ export async function echtBijhouden({ db, push, bezit, profiel, nu = new Date() 
     const kosten = deze.reduce((a, o) => a + (Number(o.resultaat?.kosten) || 0), 0);
     const vorige = bezit.weekrapport?.waarde;
     const verschil = bench != null ? stand.basis - bench : null;
-    await push?.({ titel: `Week: ${eur(stand.basis)} (${pct(resultaat)})`, tekst: `${vorige ? `Deze week ${pct(stand.basis / vorige - 1)}. ` : ''}${verschil != null ? `Niets doen (65% BTC, 35% ETH) had ${eur(bench)} opgeleverd: ${verschil >= 0 ? '+' : '−'}${eur(Math.abs(verschil))} voor het parlement. ` : ''}${deze.length} trade${deze.length === 1 ? '' : 's'}, ${eur(kosten)} kosten.`, url: './#portefeuille', prio: 3, db });
+    await push?.({ titel: `Week: ${eur(stand.basis)} (${pct(resultaat)})`, tekst: `${vorige ? `Deze week ${pct(stand.basis / vorige - 1)}. ` : ''}${verschil != null ? `Niets doen (alles in Bitcoin) had ${eur(bench)} opgeleverd: ${verschil >= 0 ? '+' : '−'}${eur(Math.abs(verschil))} voor het parlement. ` : ''}${deze.length} trade${deze.length === 1 ? '' : 's'}, ${eur(kosten)} kosten.`, url: './#echt', prio: 3, db });
     bezit.weekrapport = { datum: t.datum, waarde: r2(stand.basis) };
   }
   return { bench, resultaat };

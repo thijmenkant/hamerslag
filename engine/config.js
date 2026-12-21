@@ -136,8 +136,8 @@ export const ADVIES = {
 // Plan: kern (Bitcoin + Ethereum, vaste verdeling, maandelijks bijstellen), actief deel (de traders), euro-buffer.
 // Elke order blijft een knop voor jou: niets zonder jouw tik.
 export const ECHT = {
-  kern: { BTC: 0.35, ETH: 0.20 },        // doelverdeling van de kern (van je totale Bitvavo-waarde)
-  maxPerMunt: { BTC: 0.35, ETH: 0.25 },  // hoogstens dit deel in één munt ...
+  kern: { BTC: 0.50 },                   // doelverdeling van de kern (van je totale Bitvavo-waarde): alleen Bitcoin
+  maxPerMunt: { BTC: 0.50 },             // hoogstens dit deel in één munt (Ethereum telt als 'andere munt') ...
   maxAnderMunt: 0.10,                    // ... en elke andere munt hoogstens 10%
   actiefDeel: 0.30,                      // waarmee de traders vrij handelen (alle munten behalve de kern)
   buffer: 0.10,                          // altijd minstens 10% in euro laten staan
@@ -152,7 +152,7 @@ export const ECHT = {
   noodrem: -0.15,                        // 15% verlies op alles wat je inlegde: niets meer kopen
   noodremUit: -0.10,
   herbalanceer: 0.05,                    // de kern 1× per maand terug naar de verdeling als hij 5%-punt afwijkt
-  maatstaf: { BTC: 0.65, ETH: 0.35 },    // waarmee we ons meten: alles op dag 1 in BTC/ETH en niets meer doen
+  maatstaf: { BTC: 1 },                  // waarmee we ons meten: alles op dag 1 in Bitcoin en niets meer doen
 };
 export const maxVoorMunt = sym => ECHT.maxPerMunt[sym] ?? ECHT.maxAnderMunt;
 

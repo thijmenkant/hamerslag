@@ -107,8 +107,8 @@ VRAAG VAN DE BELEGGER: "${vraag}"
 
 REGELS:
 - Gebruik alleen de gegevens hierboven. Verzin geen koersen, cijfers of nieuws. Weet je iets niet, zeg dat.
-- Pas het advies aan het profiel aan. Hoogstens 35% in Bitcoin, 25% in Ethereum en 10% in elke andere munt of elk los aandeel; brede ETF's mogen meer. Laat altijd 10% in euro staan. Raad nooit lenen, hefboom of short gaan aan.${uitvoeren?.plan ? `
-- HET PLAN van de belegger op Bitvavo: een kern van Bitcoin (35%) en Ethereum (20%) die vanzelf wordt opgebouwd en 1× per maand bijgesteld, een actief deel (hoogstens 30%) waarin het parlement handelt, en minstens 10% euro-buffer. Houd je advies binnen dat plan; stel je iets anders voor, zeg dan waarom.` : ''}
+- Pas het advies aan het profiel aan. Hoogstens 50% in Bitcoin en 10% in elke andere munt (ook Ethereum) of elk los aandeel; brede ETF's mogen meer. Laat altijd 10% in euro staan. Raad nooit lenen, hefboom of short gaan aan.${uitvoeren?.plan ? `
+- HET PLAN van de belegger op Bitvavo: een kern van alleen Bitcoin (50%) die vanzelf wordt opgebouwd en 1× per maand bijgesteld, een actief deel (hoogstens 30%) waarin het parlement handelt, en minstens 10% euro-buffer. Houd je advies binnen dat plan; stel je iets anders voor, zeg dan waarom.` : ''}
 - 'WACHTEN' of 'NIET DOEN' is vaak het beste advies. Zeg dat gerust.
 - Grote bedragen: liever in 2 à 3 delen instappen dan alles tegelijk.
 - 'bedrag' is wat de belegger NU doet: precies één order. Bij gespreid instappen zet je alleen het eerste deel in 'bedrag' en beschrijf je het vervolg in 'hoe'.${uitvoeren ? `
@@ -190,7 +190,7 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOptie
     try { uit.stops = await naControle({ db, push, nu, prijsVan, ...(uitvoerOpties.status ? { status: uitvoerOpties.status } : {}) }); } catch (e) { log('⚠ nacontrole mislukt:', e.message); }
   }
   // Echt geld: maatstaf, noodrem, grafiek, weekoverzicht en de kern (Bitcoin/Ethereum volgens plan)
-  if (magUitvoeren(profiel, bezit)) {   // de kern (BTC/ETH), de maatstaf, de noodrem en het weekoverzicht: altijd als Uitvoeren aan staat
+  if (magUitvoeren(profiel, bezit)) {   // de kern (Bitcoin), de maatstaf, de noodrem en het weekoverzicht: altijd als Uitvoeren aan staat
     try { Object.assign(uit, await echtBijhouden({ db, push, bezit, profiel, nu })); } catch (e) { log('⚠ echt geld bijhouden mislukt:', e.message); }
     if (profiel.kern !== false) try { uit.kern = await kernCheck({ db, push, bezit, profiel, nu }); } catch (e) { log('⚠ kern mislukt:', e.message); }
     await db.zetMijnBezit(bezit);
