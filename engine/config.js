@@ -112,6 +112,16 @@ export const STAKING = { ETH: 0.025, SOL: 0.055, ADA: 0.022, DOT: 0.10, ATOM: 0.
 
 // Uurcheck: elk uur kijken of er iets gebeurt (kost geen AI). Zo ja: een voorzitting bekijkt de kansen
 // (één goedkope AI-aanroep) en besluit pas daarna of er een echte zitting komt.
+// Mijn advies: persoonlijk advies voor echt geld (Hamerslag voert zelf nooit iets uit met echt geld).
+export const ADVIES = {
+  model: env('MODEL_ADVIES', 'claude-sonnet-5-5'),   // echt geld: het betere model, ± 3 cent per advies
+  effort: 'medium',                                  // en wat langer nadenken dan de zittingen
+  maxVragenPerDag: 20,
+  maxSeintjesPerDag: 3,                              // automatische adviezen (harde daling, sterke trade van het parlement)
+  dalingAlarm: -0.10,                                // seintje als iets wat je hebt in 24 uur 10% of meer zakt
+  sterkeMeerderheid: 8,                              // seintje als het parlement met 8 of meer van de 10 stemmen handelt
+};
+
 export const ZITTING = {
   // Vaste zittingen, 7 per dag (Nederlandse tijd), altijd, zonder voorzitting vooraf. Afgestemd op de Amerikaanse
   // beurs (15:30–22:00): 16 uur (net na de opening en de Amerikaanse cijfers van 14:30), 18 uur (midden) en

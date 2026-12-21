@@ -169,3 +169,43 @@ function demoVoorspel() {
     ],
   };
 }
+
+// ---------- Mijn advies (echt geld) ----------
+// De app zet een vraag klaar, de motor antwoordt binnen ± 5 minuten. Profiel en eigen bezit staan in één rij.
+const demoAdvies = (() => {
+  const t = m => new Date(Date.now() - m * 60000).toISOString();
+  return {
+    profiel: { inzet: 2000, maandelijks: 100, risico: 'gemiddeld', horizon: '1-3 jaar', seintjes: true, handmatig: [{ asset: 'SPY', aantal: 2, aankoopprijs: 550, waar: 'broker' }] },
+    bezit: { t: t(3), belegd: 1441.93, totaal: 1754.43, bitvavo: { aan: true, ok: true, eur: 312.5, t: t(3) }, posities: [
+      { sym: 'SPY', naam: 'S&P 500 ETF', aantal: 2, prijs: 596, waarde: 1192, gemPrijs: 550, winst: 0.084, chg24h: 0.002, waar: 'broker' },
+      { sym: 'ETH', naam: 'Ethereum', aantal: 0.15, prijs: 1599.4, waarde: 239.91, gemPrijs: 1450, winst: 0.103, chg24h: 0.012, waar: 'Bitvavo' },
+      { sym: 'BTC', naam: 'Bitcoin', aantal: 0.000176, prijs: 56912, waarde: 10.02, gemPrijs: 54000, winst: 0.054, chg24h: 0.01, waar: 'Bitvavo' }] },
+    adviezen: [
+      { id: 3, t: t(42), vraag: 'Het parlement kocht net BTC met 8 van de 10 stemmen. Is dit ook iets voor mij?', soort: 'seintje', status: 'klaar', antwoord: { kop: 'Kopen €100 BTC', kort: 'Een klein beetje Bitcoin past bij je profiel, maar zet er niet meer dan €100 in.', zekerheid: 56, acties: [{ actie: 'KOPEN', asset: 'BTC', bedrag: 100, waar: 'Bitvavo', hoe: 'in één keer, het is een klein bedrag', stopLoss: 51000, doel: 66000, termijn: 'enkele maanden', prijsBijAdvies: 56200 }], waarom: ['Je hebt bijna geen Bitcoin: wat spreiding binnen crypto is verstandig.', 'Het parlement was het opvallend eens (8 van 10).', 'De angstmeter staat laag: dat was vaak een redelijk instapmoment.'], parlement: 'Kocht €120 BTC met 8 van 10 stemmen. Hun trefkans is 58%: een tweede mening, geen bewijs.', risico: 'Bitcoin kan in een paar weken 20% zakken. Bij de stop-loss verlies je ongeveer €9.', fout_als: 'Als Bitcoin onder €51.000 sluit.', spreiding: 'Je zit voor 83% in één brede ETF: prima als basis.' } },
+      { id: 2, t: t(60 * 26), vraag: 'Ik heb €300 over, moet ik ETH bijkopen?', soort: 'vraag', status: 'klaar', antwoord: { kop: 'Wachten', kort: 'Nog even niet: ETH zakte deze week en het nieuws is onrustig. Kijk volgende week opnieuw.', zekerheid: 54, acties: [{ actie: 'WACHTEN', asset: 'ETH', bedrag: null, waar: 'Bitvavo', hoe: 'kijk over een week opnieuw', stopLoss: null, doel: null, termijn: '1 week', prijsBijAdvies: 1620 }, { actie: 'KOPEN', asset: 'SPY', bedrag: 150, waar: 'broker', hoe: 'bij je volgende maandelijkse inleg', stopLoss: null, doel: null, termijn: 'jaren', prijsBijAdvies: 590 }], waarom: ['ETH is deze week 6% gezakt en de trend is nog omlaag.', 'Met €240 in ETH zit je al dicht bij je maximum voor één munt.'], parlement: 'Het parlement stemde gisteren tegen een ETH-aankoop (4 van 10 voor).', risico: 'Je mist mogelijk een herstel, maar dat is een klein risico.', fout_als: 'Als ETH weer boven €1.750 komt met goed nieuws.', spreiding: '' } },
+    ],
+  };
+})();
+export async function laadAdvies() {
+  if (!isLive()) return structuredClone(demoAdvies);
+  const c = await client();
+  const [a, p, b] = await Promise.all([
+    c.from('adviezen').select('*').order('id', { ascending: false }).limit(25),
+    c.from('mijn_profiel').select('data').eq('id', 1).maybeSingle(),
+    c.from('mijn_bezit').select('data').eq('id', 1).maybeSingle(),
+  ]);
+  if (a.error) throw a.error;
+  return { adviezen: a.data || [], profiel: p.data?.data || {}, bezit: b.data?.data || null };
+}
+export async function stelAdviesVraag(vraag) {
+  if (!isLive()) { demoAdvies.adviezen.unshift({ id: Date.now(), t: new Date().toISOString(), vraag, soort: 'vraag', status: 'wacht' }); return; }
+  const c = await client();
+  const { error } = await c.from('adviezen').insert({ vraag });
+  if (error) throw error;
+}
+export async function bewaarProfiel(data) {
+  if (!isLive()) { demoAdvies.profiel = data; return; }
+  const c = await client();
+  const { error } = await c.from('mijn_profiel').upsert({ id: 1, data, updated_at: new Date().toISOString() });
+  if (error) throw error;
+}

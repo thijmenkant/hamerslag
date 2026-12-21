@@ -40,6 +40,15 @@ export async function controle({ fetchFn = fetch, log = console.log } = {}) {
     if (env(n)) goed(`${n} is ingesteld (${wat})`);
     else verplicht ? fout(`${n} ontbreekt (${wat})`, secret(n)) : let_op(`${n} ontbreekt (${wat})`, secret(n));
   }
+  // Mijn advies: Bitvavo (alleen lezen)
+  if (env('BITVAVO_KEY') && env('BITVAVO_SECRET')) {
+    const { bitvavoSaldo, bitvavoLees } = await import('./bitvavo.js');
+    try { const s = await bitvavoSaldo(); goed(`Bitvavo gekoppeld (alleen lezen): ${s.length} saldi`); }
+    catch (e) { fout(`Bitvavo-sleutel werkt niet: ${e.message}`, 'maak in Bitvavo (Instellingen → API) een nieuwe sleutel met alleen "Inzien" en zet hem opnieuw als BITVAVO_KEY en BITVAVO_SECRET'); }
+    // Open orders opvragen mag alleen met handelsrechten. Lukt dat, dan kan de sleutel meer dan nodig is.
+    try { await bitvavoLees('/v2/ordersOpen?market=BTC-EUR'); fout('Je Bitvavo-sleutel mag HANDELEN: dat is niet nodig en onveilig', 'verwijder deze sleutel in Bitvavo en maak een nieuwe met alleen "Inzien" (geen handelen, geen opnemen)'); }
+    catch { /* geweigerd = goed: alleen lezen */ }
+  } else let_op('Bitvavo niet gekoppeld: Mijn advies kent je echte bezit niet', 'optioneel: maak in Bitvavo een API-sleutel met alleen "Inzien" en zet hem als geheim BITVAVO_KEY en BITVAVO_SECRET');
   if (!env('SEC_CONTACT')) let_op('SEC_CONTACT ontbreekt: de officiële SEC-meldingen worden overgeslagen', 'zet je e-mailadres als Variable "SEC_CONTACT" (de SEC vraagt een contactadres van wie hun gratis bron gebruikt)');
   if (!env('APP_URL')) let_op('APP_URL ontbreekt: een tik op een melding opent dan niet je app', 'zet de link van je app als Variable "APP_URL" (Settings → Secrets and variables → Actions → Variables)');
 

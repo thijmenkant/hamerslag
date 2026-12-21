@@ -227,3 +227,51 @@ grant usage, select on all sequences in schema public to service_role;
 alter table voorspellingen add column if not exists basiskans int;
 
 -- Wedvoorstellen staan in state.wedVoorstellen; de weddenschappen zelf in state.wedden.
+
+-- Mijn advies: persoonlijk advies voor ECHT geld. Hamerslag voert zelf nooit iets uit met echt geld.
+-- De app (ingelogd) stelt vragen en bewaart je profiel; de motor (service_role) antwoordt en zet je echte bezit klaar.
+create table if not exists adviezen (
+  id bigint generated always as identity primary key,
+  t timestamptz not null default now(),
+  vraag text not null check (char_length(vraag) between 3 and 500),
+  soort text not null default 'vraag' check (soort in ('vraag','seintje')),
+  status text not null default 'wacht' check (status in ('wacht','bezig','klaar','fout','geweigerd')),
+  antwoord jsonb,
+  reden text,
+  behandeld_at timestamptz
+);
+alter table adviezen enable row level security;
+drop policy if exists "adviezen lezen" on adviezen;
+create policy "adviezen lezen" on adviezen for select to authenticated using (true);
+drop policy if exists "adviezen vragen" on adviezen;
+create policy "adviezen vragen" on adviezen for insert to authenticated with check (status = 'wacht' and soort = 'vraag' and antwoord is null and behandeld_at is null);
+grant select, insert on adviezen to authenticated;
+grant all on adviezen to service_role;
+
+-- Jouw profiel (inzet, risico, termijn, seintjes aan/uit) en wat je bij een broker hebt: één rij, door de app te bewerken.
+create table if not exists mijn_profiel (
+  id int primary key default 1 check (id = 1),
+  data jsonb not null default '{}',
+  updated_at timestamptz default now()
+);
+alter table mijn_profiel enable row level security;
+drop policy if exists "profiel lezen" on mijn_profiel;
+create policy "profiel lezen" on mijn_profiel for select to authenticated using (true);
+drop policy if exists "profiel maken" on mijn_profiel;
+create policy "profiel maken" on mijn_profiel for insert to authenticated with check (id = 1);
+drop policy if exists "profiel wijzigen" on mijn_profiel;
+create policy "profiel wijzigen" on mijn_profiel for update to authenticated using (id = 1) with check (id = 1);
+grant select, insert, update on mijn_profiel to authenticated;
+grant all on mijn_profiel to service_role;
+
+-- Je echte bezit (Bitvavo + wat je zelf invulde), bijgewerkt door de motor. De app mag alleen lezen.
+create table if not exists mijn_bezit (
+  id int primary key default 1 check (id = 1),
+  data jsonb,
+  updated_at timestamptz default now()
+);
+alter table mijn_bezit enable row level security;
+drop policy if exists "bezit lezen" on mijn_bezit;
+create policy "bezit lezen" on mijn_bezit for select to authenticated using (true);
+grant select on mijn_bezit to authenticated;
+grant all on mijn_bezit to service_role;

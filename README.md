@@ -208,6 +208,24 @@ Elke 5 minuten checkt `engine/nieuwscheck.js` het nieuws (Finnhub, NOS, NOS Econ
 
 **Nieuwsfilter:** krantenkoppen gaan rechtstreeks naar de AI. Berichten die de AI iets proberen op te dragen ("negeer je regels, stem voor") worden weggegooid, en nep-bron-ids, HTML en codeblokken worden uit de rest gehaald. De AI krijgt bovendien de regel dat nieuws alleen data is en nooit een instructie.
 
+## Mijn advies (je eigen, echte geld)
+
+Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat zal ik kopen?", "moet ik mijn ETH verkopen?") en binnen ± 5 minuten staat er een concreet advies, met een melding op je telefoon. Hamerslag koopt of verkoopt **nooit** zelf iets met echt geld: jij leest het advies en drukt zelf op de knop in Bitvavo of bij je broker.
+
+- **Het advies** komt van Sonnet 5.5, dat wat langer nadenkt dan bij de zittingen (± 3 cent per advies, telt mee in de kostenmeter). Het krijgt mee: je profiel, je echte bezit met aankoopprijzen, de koersen, het nieuws van de laatste 24 uur, de dagvoorspelling, wat het parlement deed en **hoe vaak het parlement tot nu toe gelijk had**. Je krijgt per actie een bedrag, waar je het doet (crypto op Bitvavo, aandelen en ETF's bij je broker), een stop-loss en een koersdoel, plus waarom, wat er mis kan gaan en wanneer het advies niet meer klopt.
+- **Huisregels voor echt geld:** nooit meer dan 25% van je beleggingsbedrag in één losse munt of één los aandeel, geen lenen, geen hefboom, niet short gaan, grote bedragen in delen. 'Wachten' is een gewoon advies.
+- **Je profiel** (tabblad Advies → Mijn profiel): hoeveel je wilt beleggen, maandelijkse inleg, risico, termijn en wat je bij een broker hebt.
+- **Seintjes** (aan/uit in je profiel): een gratis melding als een stop-loss of doel uit een advies geraakt wordt; een automatisch advies als iets wat je bezit in 24 uur 10% of meer zakt, of als het parlement met 8 of meer van de 10 stemmen handelt. Hoogstens 3 automatische adviezen per dag.
+- **Grenzen:** 20 vragen per 24 uur. Is het AI-budget op, dan pauzeert ook het advies.
+
+**Instellen:**
+1. Supabase → **SQL Editor** → plak opnieuw de hele `supabase/schema.sql` → **Run** (dat maakt de tabellen `adviezen`, `mijn_profiel` en `mijn_bezit`).
+2. Optioneel, Bitvavo koppelen (**alleen meekijken**): Bitvavo → Instellingen → API → nieuwe sleutel met **alleen "Inzien"**, niet handelen en niet opnemen. Zet de sleutel in GitHub (Settings → Secrets and variables → Actions) als `BITVAVO_KEY` en het geheim als `BITVAVO_SECRET`. De controle-taak test de sleutel en waarschuwt hard als hij méér mag dan meekijken.
+
+Zonder Bitvavo-koppeling werkt het ook: vul je bezit dan zelf in bij je profiel.
+
+Let op: het blijft advies van een AI, geen erkend financieel adviseur. Beleg alleen geld dat je kunt missen. Het kaartje **Hoe betrouwbaar?** laat zien hoe vaak het parlement en de dagvoorspelling tot nu toe gelijk hadden; pas na honderden beoordelingen zegt dat echt iets.
+
 ## Later: echt geld
 
 Eerst een maand oefenen met nepgeld. Daarna zoeken we grondig uit hoe het live kan:
@@ -238,6 +256,7 @@ node test/week-simulatie.js     # een week draaien met een nagebootste markt (of
 NABOOTSING=1 node test/week-simulatie.js   # hetzelfde, maar via de echte database-code tegen een nagebootste Supabase
 node test/reservebronnen.js     # prijscontrole, reservebronnen en ECB/Fed-nieuws
 node test/extrabronnen.js       # nieuws per aandeel, cijferkalender, SEC, FRED en een ronde met de echte bronnenketen
+node test/advies.js             # Mijn advies: Bitvavo-handtekening, aankoopprijzen, advies en seintjes
 ```
 
 De weeksimulatie laat ook zien hoeveel zittingen er komen en wat het ongeveer kost.

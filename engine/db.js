@@ -81,11 +81,22 @@ function supabaseDb(base, key) {
     wachtendeVragen: () => req('GET', 'verzoeken?select=*&status=eq.wacht&order=id.asc&limit=5'),
     vragenGestartSinds: async t => (await req('GET', `verzoeken?select=id,uitkomst&status=in.(gestart,klaar)&behandeld_at=gte.${encodeURIComponent(t)}`)).filter(v => v.uitkomst !== 'GEEN VOORSTEL').length,   // mislukte of lege zittingen tellen niet mee
     updateVraag: (id, patch) => req('PATCH', `verzoeken?id=eq.${id}`, patch, 'return=minimal'),
+    // Mijn advies (echt geld): vragen en antwoorden, je profiel en je echte bezit
+    wachtendeAdviezen: () => req('GET', 'adviezen?select=*&status=eq.wacht&order=id.asc&limit=5'),
+    updateAdvies: (id, patch) => req('PATCH', `adviezen?id=eq.${id}`, patch, 'return=minimal'),
+    insertAdvies: row => insert('adviezen', [row]),
+    recenteAdviezen: n => req('GET', `adviezen?select=id,t,vraag,soort,antwoord&status=eq.klaar&order=id.desc&limit=${n}`),
+    adviezenSinds: async (t, soort) => (await req('GET', `adviezen?select=id&soort=eq.${soort}&status=in.(bezig,klaar)&t=gte.${encodeURIComponent(t)}`)).length,
+    laadProfiel: async () => (await req('GET', 'mijn_profiel?id=eq.1&select=data'))[0]?.data || null,
+    laadMijnBezit: async () => (await req('GET', 'mijn_bezit?id=eq.1&select=data'))[0]?.data || null,
+    zetMijnBezit: data => upsert('mijn_bezit', [{ id: 1, data, updated_at: new Date().toISOString() }], 'id'),
+    tradesSinds: t => req('GET', `trades?select=*&t=gt.${encodeURIComponent(t)}&order=t.asc`),
+    laatsteSnapshot: async () => (await req('GET', 'snapshots?select=*&order=t.desc&limit=1'))[0] || null,
   };
 }
 
 export function geheugenDb() {
-  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [] };
+  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [], adviezen: [], profiel: null, mijnBezit: null };
   let rid = 0;
   return {
     soort: 'geheugen', data: d,
@@ -124,5 +135,15 @@ export function geheugenDb() {
     wachtendeVragen: async () => d.verzoeken.filter(v => v.status === 'wacht').sort((a, b) => a.id - b.id),
     vragenGestartSinds: async t => d.verzoeken.filter(v => ['gestart', 'klaar'].includes(v.status) && v.uitkomst !== 'GEEN VOORSTEL' && v.behandeld_at >= t).length,
     updateVraag: async (id, patch) => { Object.assign(d.verzoeken.find(v => v.id === id), patch); },
+    wachtendeAdviezen: async () => d.adviezen.filter(v => v.status === 'wacht').sort((a, b) => a.id - b.id),
+    updateAdvies: async (id, patch) => { Object.assign(d.adviezen.find(v => v.id === id), patch); },
+    insertAdvies: async row => { const r = { id: d.adviezen.length + 1, t: new Date().toISOString(), ...row }; d.adviezen.push(r); return [r]; },
+    recenteAdviezen: async n => d.adviezen.filter(a => a.status === 'klaar').sort((a, b) => b.id - a.id).slice(0, n),
+    adviezenSinds: async (t, soort) => d.adviezen.filter(a => a.soort === soort && ['bezig', 'klaar'].includes(a.status) && (a.t || '') >= t).length,
+    laadProfiel: async () => d.profiel && structuredClone(d.profiel),
+    laadMijnBezit: async () => d.mijnBezit && structuredClone(d.mijnBezit),
+    zetMijnBezit: async data => { d.mijnBezit = structuredClone(data); },
+    tradesSinds: async t => d.trades.filter(x => (x.t || '') > t),
+    laatsteSnapshot: async () => d.snapshots.at(-1) || null,
   };
 }

@@ -1,5 +1,5 @@
 import { avatarUrl } from './avatar.js';
-import { laad, abonneer, isLive, session, login, bronnenVoorRonde, laadRonde, stelVraag, laadVragen, laadNu, bewaarAbonnement, verwijderAbonnement } from './data.js';
+import { laad, abonneer, isLive, session, login, bronnenVoorRonde, laadRonde, stelVraag, laadVragen, laadNu, bewaarAbonnement, verwijderAbonnement, laadAdvies, stelAdviesVraag, bewaarProfiel } from './data.js';
 import { Speler } from './player.js';
 
 // ---------- helpers ----------
@@ -929,12 +929,12 @@ document.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => { zaal?.c
 // ---------- router ----------
 function route() {
   const h = (location.hash || '#home').slice(1);
-  const tab = ['home', 'markt', 'zaal', 'portefeuille', 'traders', 'voorspel', 'bronnen'].includes(h) ? h : 'home';
+  const tab = ['home', 'markt', 'zaal', 'portefeuille', 'traders', 'voorspel', 'advies', 'bronnen'].includes(h) ? h : 'home';
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   if (tab === 'zaal') { openZaal(); return; }
   sluitZaal();
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + tab));
-  if (tab === 'home') renderHome(); else if (tab === 'markt') renderMarktView(); else if (tab === 'portefeuille') renderPortefeuille(); else if (tab === 'bronnen') renderBronnen(); else if (tab === 'voorspel') renderVoorspel(); else renderTraders();
+  if (tab === 'home') renderHome(); else if (tab === 'markt') renderMarktView(); else if (tab === 'portefeuille') renderPortefeuille(); else if (tab === 'bronnen') renderBronnen(); else if (tab === 'voorspel') renderVoorspel(); else if (tab === 'advies') openAdvies(); else renderTraders();
 }
 addEventListener('hashchange', route);
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { const h = location.hash.slice(1) || 'home'; if (h === 'home') renderHome(); if (h === 'portefeuille') tekenPf(); }, 150); });
@@ -1117,6 +1117,146 @@ function renderBronnen() {
   </div>`).join('')}
   </div></div>
   <p class="bronvermelding">Cryptokoersen: data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p>`;
+}
+
+// ---------- MIJN ADVIES (echt geld) ----------
+// Vragen stellen, je echte bezit (Bitvavo + broker), je profiel en hoe betrouwbaar het parlement tot nu toe is.
+// Hamerslag voert zelf nooit iets uit met echt geld.
+let A = null, advBezig = false, advTimer = null, profielOpen = false;
+const ACTIE_KLEUR = { KOPEN: 'up', BIJKOPEN: 'up', VERKOPEN: 'dn', 'DEELS VERKOPEN': 'dn', HOUDEN: '', WACHTEN: '', 'NIET DOEN': '' };
+const RISICO = [['voorzichtig', 'Voorzichtig', 'liever weinig schommeling'], ['gemiddeld', 'Gemiddeld', 'wat schommeling is prima'], ['avontuurlijk', 'Avontuurlijk', 'kan grote schommelingen aan']];
+const HORIZON = ['minder dan 1 jaar', '1-3 jaar', '3-5 jaar', '5+ jaar'];
+const advOpen = () => (A?.adviezen || []).some(a => a.status === 'wacht' || a.status === 'bezig');
+const koersNu = sym => prijzen[sym] ?? A?.bezit?.posities?.find(p => p.sym === sym)?.prijs ?? null;
+const bitvavoLink = sym => `https://bitvavo.com/nl/${encodeURIComponent(String(sym).toLowerCase())}/koers`;
+
+async function openAdvies() {
+  if (!A) { $('#v-advies').innerHTML = '<h2 class="pagetitle">Mijn advies</h2><div class="card"><div class="card-b mut">Laden…</div></div>'; }
+  try { A = await laadAdvies(); } catch (e) { console.error(e); if (!A) { $('#v-advies').innerHTML = `<h2 class="pagetitle">Mijn advies</h2><div class="alarm oranje"><b>Mijn advies is nog niet klaar</b>Voer in Supabase de nieuwste versie van supabase/schema.sql uit (SQL Editor → Run). (${esc(e.message)})</div>`; return; } }
+  renderAdvies();
+  clearTimeout(advTimer);
+  const peil = async () => {
+    if ((location.hash || '#home') !== '#advies') return;
+    if (!document.hidden && !profielOpen) { try { const oud = JSON.stringify(A.adviezen); A = await laadAdvies(); if (JSON.stringify(A.adviezen) !== oud) renderAdvies(); } catch {} }
+    advTimer = setTimeout(peil, advOpen() ? 10000 : 60000);
+  };
+  advTimer = setTimeout(peil, advOpen() ? 10000 : 60000);
+}
+
+function adviesActie(x) {
+  const nu = koersNu(x.asset), sinds = nu && x.prijsBijAdvies ? nu / x.prijsBijAdvies - 1 : null;
+  const waar = x.waar === 'Bitvavo' ? `<a href="${bitvavoLink(x.asset)}" target="_blank" rel="noopener">op Bitvavo ↗</a>` : 'bij je broker';
+  return `<div class="adv-actie">
+    <div class="adv-a-kop"><span class="adv-badge ${ACTIE_KLEUR[x.actie] ?? ''}">${esc(x.actie)}</span><b>${x.bedrag ? eur(x.bedrag, 0) + ' ' : ''}${esc(x.asset || '')}</b><span class="mut">${x.asset && x.actie !== 'NIET DOEN' ? waar : ''}</span></div>
+    ${x.hoe ? `<p>${esc(x.hoe)}${x.termijn ? ` · ${esc(x.termijn)}` : ''}</p>` : ''}
+    ${x.stopLoss || x.doel || sinds != null ? `<div class="adv-grenzen">${x.stopLoss ? `<span>Stop-loss <b>${prijs(x.stopLoss)}</b></span>` : ''}${x.doel ? `<span>Doel <b>${prijs(x.doel)}</b></span>` : ''}${sinds != null ? `<span>Sinds advies <b class="${sinds >= 0 ? 'up' : 'dn'}">${pct(sinds, 1)}</b></span>` : ''}</div>` : ''}
+  </div>`;
+}
+function adviesKaart(a, open) {
+  const k = a.antwoord, seintje = a.soort === 'seintje';
+  const status = a.status === 'wacht' || a.status === 'bezig' ? `<div class="adv-wacht"><span class="dot red"></span>${a.status === 'bezig' ? 'Wordt nu beantwoord…' : 'Staat klaar, antwoord binnen ± 5 minuten'}</div>`
+    : a.status !== 'klaar' ? `<div class="adv-wacht dn">${a.status === 'geweigerd' ? 'Niet beantwoord' : 'Mislukt'}: ${esc(a.reden || 'onbekende fout')}</div>` : '';
+  if (!k) return `<div class="card adv"><div class="card-b"><div class="adv-vraag">${seintje ? '<span class="adv-sein">Seintje</span>' : ''}<b>${esc(a.vraag)}</b><small>${geleden(a.t)}</small></div>${status}</div></div>`;
+  return `<details class="card adv" ${open ? 'open' : ''}><summary class="card-b">
+    <div class="adv-vraag">${seintje ? '<span class="adv-sein">Seintje</span>' : ''}<span>${esc(a.vraag)}</span><small>${geleden(a.t)}</small></div>
+    <div class="adv-kop"><b>${esc(k.kop || 'Advies')}</b>${k.zekerheid ? `<span class="adv-zeker"><i style="width:${k.zekerheid}%"></i><em>${k.zekerheid}% zeker</em></span>` : ''}</div>
+    <p class="adv-kort">${esc(k.kort)}</p></summary>
+    <div class="card-b adv-body">
+      ${(k.acties || []).map(adviesActie).join('')}
+      ${k.waarom?.length ? `<h4>Waarom</h4><ul>${k.waarom.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+      ${k.parlement ? `<h4>Het parlement</h4><p>${esc(k.parlement)}</p>` : ''}
+      ${k.risico ? `<h4>Wat kan er misgaan</h4><p>${esc(k.risico)}</p>` : ''}
+      ${k.fout_als ? `<h4>Dit advies klopt niet meer als</h4><p>${esc(k.fout_als)}</p>` : ''}
+      ${k.spreiding ? `<h4>Je verdeling</h4><p>${esc(k.spreiding)}</p>` : ''}
+    </div></details>`;
+}
+function bezitKaart() {
+  const b = A.bezit, bv = b?.bitvavo;
+  const status = !b ? 'Je bezit verschijnt hier binnen 5 minuten na het koppelen.'
+    : bv?.aan === false ? 'Bitvavo is niet gekoppeld. Zie de uitleg hieronder, of vul je bezit zelf in bij je profiel.'
+    : bv?.ok === false ? `Bitvavo gaf een fout: ${esc(bv.fout || '')}. Je ziet de laatst bekende stand.`
+    : `Bitvavo bijgewerkt ${geleden(bv?.t || b.t)} · alleen lezen`;
+  const pos = b?.posities || [];
+  return `<div class="card"><div class="card-h"><h2>Mijn bezit</h2><span class="chip">echt geld</span></div><div class="card-b">
+    ${b ? `<div class="adv-tot"><div><b>${eur(b.totaal || 0)}</b><span>totaal</span></div><div><b>${eur(b.belegd || 0)}</b><span>belegd</span></div><div><b>${eur(bv?.eur || 0)}</b><span>vrij op Bitvavo</span></div></div>` : ''}
+    ${pos.map(p => { const [bg, fg] = kleurVan(p.sym); return `<div class="adv-pos"><div class="ico" style="background:${bg};color:${fg}">${esc(p.sym)}</div><div class="adv-pos-m"><b>${esc(p.naam || p.sym)}</b><span>${esc(p.waar)} · ${nf(p.aantal, p.aantal < 1 ? 6 : 2)} stuks${p.gemPrijs ? ` · gekocht ${prijs(p.gemPrijs)}` : ''}</span></div><div class="adv-pos-r"><b>${p.waarde != null ? eur(p.waarde) : '–'}</b>${p.winst != null ? `<span class="${p.winst >= 0 ? 'up' : 'dn'}">${pct(p.winst, 1)}</span>` : p.chg24h != null ? `<span class="mut">24u ${pct(p.chg24h, 1)}</span>` : ''}</div></div>`; }).join('') || '<p class="mut" style="font-size:13px">Nog geen bezit bekend.</p>'}
+    <p class="mut adv-klein">${status}</p>
+  </div></div>`;
+}
+function betrouwbaarKaart() {
+  const goed = D.traders.reduce((a, t) => a + (t.goed || 0), 0), fout = D.traders.reduce((a, t) => a + (t.fout || 0), 0);
+  const vs = (D.voorspellingen || []).filter(v => v.uitkomst), vsGoed = vs.filter(v => v.uitkomst === 'goed').length;
+  const regel = (naam, g, n, uitleg) => `<div class="adv-betr"><div><b>${naam}</b><span>${uitleg}</span></div><b class="${n >= 20 && g / n >= 0.55 ? 'up' : ''}">${n ? Math.round(g / n * 100) + '%' : '–'}</b></div>`;
+  return `<div class="card"><div class="card-h"><h2>Hoe betrouwbaar?</h2></div><div class="card-b">
+    ${regel('Stemmen van het parlement', goed, goed + fout, `${goed + fout} stemmen beoordeeld na 3 dagen`)}
+    ${regel('Dagvoorspellingen', vsGoed, vs.length, `${vs.length} voorspellingen nagekeken`)}
+    <p class="mut adv-klein">50% is kop of munt. Pas na honderden beoordelingen zegt dit echt iets. ${goed + fout < 100 ? 'Nu is het nog te vroeg om er blind op te vertrouwen.' : ''}</p>
+  </div></div>`;
+}
+function profielKaart() {
+  const p = A.profiel || {}, h = Array.isArray(p.handmatig) ? p.handmatig : [];
+  const rij = (x = {}) => `<div class="adv-h-rij"><input name="h-asset" placeholder="SPY" value="${esc(x.asset || '')}" maxlength="10" aria-label="Ticker"><input name="h-aantal" type="number" step="any" min="0" placeholder="aantal" value="${esc(x.aantal ?? '')}" aria-label="Aantal"><input name="h-prijs" type="number" step="any" min="0" placeholder="aankoop €" value="${esc(x.aankoopprijs ?? '')}" aria-label="Aankoopprijs per stuk"><button type="button" class="adv-weg" aria-label="Weghalen">×</button></div>`;
+  return `<details class="card" id="profielKaart" ${profielOpen || !p.risico ? 'open' : ''}><summary class="card-h"><h2>Mijn profiel</h2><span class="mut" style="font-size:12px">${p.risico ? `${esc(p.risico)} · ${p.inzet ? eur(p.inzet, 0) : '?'}` : 'vul dit eerst in'}</span></summary>
+    <form class="card-b adv-form" id="profielForm">
+      <label>Hoeveel wil je in totaal beleggen? <input name="inzet" type="number" min="0" step="10" value="${esc(p.inzet ?? '')}" placeholder="2000"></label>
+      <label>Hoeveel leg je elke maand in? <input name="maandelijks" type="number" min="0" step="5" value="${esc(p.maandelijks ?? '')}" placeholder="100"></label>
+      <fieldset><legend>Hoeveel risico kun je aan?</legend>${RISICO.map(([k, l, u]) => `<label class="adv-keus"><input type="radio" name="risico" value="${k}" ${p.risico === k ? 'checked' : ''}><b>${l}</b><span>${u}</span></label>`).join('')}</fieldset>
+      <label>Hoe lang kun je het geld missen? <select name="horizon">${HORIZON.map(x => `<option ${p.horizon === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label>Iets wat de adviseur moet weten <textarea name="notitie" maxlength="300" rows="2" placeholder="bijv. ik spaar voor een huis over 4 jaar">${esc(p.notitie || '')}</textarea></label>
+      <label class="adv-check"><input type="checkbox" name="seintjes" ${p.seintjes !== false ? 'checked' : ''}> Stuur me seintjes (harde daling, stop-loss of doel geraakt, sterke trade van het parlement)</label>
+      <fieldset><legend>Bezit bij je broker (aandelen, ETF's)</legend><p class="mut adv-klein" style="margin:0 0 6px">Bitvavo komt er vanzelf bij. Vul hier in wat je ergens anders hebt.</p><div id="handLijst">${h.map(rij).join('')}</div><button type="button" class="adv-plus" id="handPlus">+ Regel erbij</button></fieldset>
+      <button class="btn" type="submit">Profiel bewaren</button><span class="adv-klein" id="profielMelding"></span>
+    </form></details>`;
+}
+function renderAdvies() {
+  if (!A) return;
+  const lijst = A.adviezen || [];
+  $('#v-advies').innerHTML = `
+  <h2 class="pagetitle">Mijn advies</h2>
+  <div class="adv-let"><b>Echt geld, dus let op.</b> Dit is advies van AI, geen erkend financieel adviseur. Beleg alleen geld dat je kunt missen. Hamerslag koopt of verkoopt nooit zelf: jij beslist in Bitvavo of bij je broker.</div>
+  <div class="card vraag"><div class="card-b">
+    <div class="vr-kop"><b>Vraag advies</b><span>Over je eigen geld, antwoord binnen ± 5 minuten</span></div>
+    <form class="vr-in" id="advForm"><input id="advIn" maxlength="500" placeholder="Ik heb €200, wat zal ik kopen?" aria-label="Vraag voor je advies" autocomplete="off"><button type="submit" ${advBezig ? 'disabled' : ''}>${advBezig ? 'Versturen…' : 'Vraag'}</button></form>
+    <div class="vr-chips">${[['€200 beleggen', 'Ik heb €200 om te beleggen. Wat zal ik kopen?'], ['Iets verkopen?', 'Moet ik iets van mijn bezit verkopen?'], ['Bitcoin nu?', 'Is dit een goed moment om Bitcoin te kopen?'], ['Mijn verdeling', 'Is mijn verdeling verstandig, of moet ik iets aanpassen?']].map(([l, q]) => `<button type="button" data-advvoorbeeld="${esc(q)}">${l}</button>`).join('')}</div>
+    <div class="vr-voet" id="advMelding">${A.profiel?.risico ? '' : 'Tip: vul eerst je profiel in (hieronder), dan past het advies bij jou.'}</div>
+  </div></div>
+  <div class="grid"><div class="col">
+    ${lijst.length ? lijst.map((a, i) => adviesKaart(a, i === 0)).join('') : '<div class="card"><div class="card-b mut">Nog geen adviezen. Stel hierboven je eerste vraag.</div></div>'}
+  </div><div class="col">
+    ${bezitKaart()}
+    ${betrouwbaarKaart()}
+    ${profielKaart()}
+    ${A.bezit?.bitvavo?.aan ? '' : `<details class="card"><summary class="card-h"><h2>Bitvavo koppelen</h2><span class="mut" style="font-size:12px">alleen meekijken</span></summary><div class="card-b adv-uitleg"><ol>
+      <li>Open Bitvavo → <b>Instellingen → API</b> → nieuwe sleutel.</li>
+      <li>Zet <b>alleen "Inzien"</b> aan. Níet handelen, níet opnemen.</li>
+      <li>Zet de sleutel in GitHub (Settings → Secrets → Actions) als <b>BITVAVO_KEY</b> en het geheim als <b>BITVAVO_SECRET</b>.</li>
+      <li>Binnen 5 minuten staat je bezit hier. De controle-taak waarschuwt als de sleutel meer mag dan meekijken.</li></ol></div></details>`}
+  </div></div>`;
+  koppelAdvies();
+}
+function koppelAdvies() {
+  document.querySelectorAll('[data-advvoorbeeld]').forEach(b => b.onclick = () => { $('#advIn').value = b.dataset.advvoorbeeld; $('#advIn').focus(); });
+  $('#advForm').onsubmit = async e => {
+    e.preventDefault();
+    const tekst = $('#advIn').value.trim(), meld = $('#advMelding');
+    if (tekst.length < 3) { meld.textContent = 'Typ eerst een vraag.'; return; }
+    advBezig = true; e.target.querySelector('button').disabled = true;
+    try { await stelAdviesVraag(tekst); A = await laadAdvies(); advBezig = false; renderAdvies(); $('#advMelding').textContent = 'Verstuurd. Je krijgt een melding zodra het advies klaar is.'; openAdvies(); }
+    catch (err) { advBezig = false; e.target.querySelector('button').disabled = false; meld.textContent = 'Versturen lukte niet. Probeer het opnieuw.'; console.error(err); }
+  };
+  const pk = $('#profielKaart'); pk.ontoggle = () => { profielOpen = pk.open; };
+  const weg = () => document.querySelectorAll('.adv-weg').forEach(b => b.onclick = () => b.parentElement.remove());
+  weg();
+  $('#handPlus').onclick = () => { $('#handLijst').insertAdjacentHTML('beforeend', `<div class="adv-h-rij"><input name="h-asset" placeholder="SPY" maxlength="10" aria-label="Ticker"><input name="h-aantal" type="number" step="any" min="0" placeholder="aantal" aria-label="Aantal"><input name="h-prijs" type="number" step="any" min="0" placeholder="aankoop €" aria-label="Aankoopprijs per stuk"><button type="button" class="adv-weg" aria-label="Weghalen">×</button></div>`); weg(); };
+  $('#profielForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, num = v => v === '' ? null : Number(v);
+    const handmatig = [...f.querySelectorAll('.adv-h-rij')].map(r => ({ asset: r.querySelector('[name=h-asset]').value.trim().toUpperCase(), aantal: num(r.querySelector('[name=h-aantal]').value), aankoopprijs: num(r.querySelector('[name=h-prijs]').value), waar: 'broker' })).filter(x => x.asset && x.aantal > 0);
+    const data = { inzet: num(f.inzet.value), maandelijks: num(f.maandelijks.value), risico: f.risico.value || null, horizon: f.horizon.value, notitie: f.notitie.value.trim(), seintjes: f.seintjes.checked, handmatig };
+    const m = $('#profielMelding');
+    try { await bewaarProfiel(data); A.profiel = data; profielOpen = false; m.textContent = 'Bewaard.'; m.className = 'adv-klein up'; setTimeout(renderAdvies, 900); }
+    catch (err) { m.textContent = 'Bewaren lukte niet: ' + (err.message || ''); m.className = 'adv-klein dn'; }
+  };
 }
 
 // ---------- start ----------
