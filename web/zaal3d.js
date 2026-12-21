@@ -463,7 +463,7 @@ export function maakZaal(container, traders, { bubble, bronChips, voorzitter, on
   function emotieVan(l, t) {
     if (s?.fase === 'uitslag' && s.uitslag && !l.isVz) {
       const st = s.stemmen?.[l.t.id]?.stem; if (!st) return 'neutraal';
-      const aan = s.uitslag.uitkomst === 'UITGEVOERD';
+      const aan = ['UITGEVOERD','VOORGELEGD'].includes(s.uitslag.uitkomst);
       return (st === 'VOOR') === aan ? 'blij' : (l.t.id.length % 2 ? 'boos' : 'verdrietig');
     }
     if (l.isVz && s?.fase === 'uitslag') return 'zeker';
@@ -502,8 +502,8 @@ export function maakZaal(container, traders, { bubble, bronChips, voorzitter, on
     if (open) {
       g.fillStyle = '#047857'; g.fillText(`${voor} voor`, 48, 320);
       g.fillStyle = '#C2410C'; const tt = `${tegen} tegen`; g.fillText(tt, W - 48 - g.measureText(tt).width, 320);
-      g.fillStyle = s.uitslag?.uitkomst === 'UITGEVOERD' ? '#047857' : '#C2410C'; g.font = '800 34px Inter, sans-serif';
-      const u = s.uitslag?.uitkomst === 'UITGEVOERD' ? 'AANGENOMEN' : (s.uitslag?.uitkomst || 'AFGEWEZEN'); g.fillText(u, W / 2 - g.measureText(u).width / 2, 320);
+      g.fillStyle = ['UITGEVOERD','VOORGELEGD'].includes(s.uitslag?.uitkomst) ? '#047857' : '#C2410C'; g.font = '800 34px Inter, sans-serif';
+      const u = ['UITGEVOERD','VOORGELEGD'].includes(s.uitslag?.uitkomst) ? 'AANGENOMEN' : (s.uitslag?.uitkomst || 'AFGEWEZEN'); g.fillText(u, W / 2 - g.measureText(u).width / 2, 320);
     } else { g.fillStyle = '#5B6180'; g.fillText(s?.fase === 'stemming' ? 'Geheime stemming · 6 stemmen voor nodig' : '6 van de 10 stemmen nodig', 48, 320); }
     schermTex.needsUpdate = true;
   }

@@ -21,11 +21,14 @@ import { kiesVertrekker, nieuweTraderPrompt, maakNieuweTrader, isNieuweMaand } f
 import { maakDb } from './db.js';
 import { haalDividendData, verwerkDividend, verwerkStaking, dividendInfo } from './dividend.js';
 import * as llmEcht from './llm.js';
+import { echtAan, contextEcht, staatUitBezit, risicobewaker, signalen, stemmenNodigEcht, parlementOpdracht } from './echtgeld.js';
+import { standUitBezit } from './uitvoeren.js';
+import { fetchBitvavo } from './sources.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = llmEcht, beurtPauze = Number(env('TURN_DELAY_MS', 2500)), nu = new Date(), spoed = null, push = pushEcht, dividendData = haalDividendData, aanleiding = null, agenda = null, focus = [], uitgebreid = false, extraBronnen = haalExtraBronnen } = {}) {
+export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = llmEcht, beurtPauze = Number(env('TURN_DELAY_MS', 2500)), nu = new Date(), spoed = null, push = pushEcht, dividendData = haalDividendData, aanleiding = null, agenda = null, focus = [], uitgebreid = false, extraBronnen = haalExtraBronnen, bitvavoKoersen = fetchBitvavo } = {}) {
   const U = ZITTING.uitgebreid;
   log(`Hamerslag ${spoed ? 'SPOEDZITTING' : uitgebreid ? 'vaste zitting (uitgebreid)' : 'ronde'} start (opslag: ${db.soort}, model: ${CONFIG.model})`);
 
@@ -37,11 +40,16 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     log('10 starttraders aangemaakt');
   }
   const markt = Object.fromEntries((await db.loadMarket()).map(m => [m.symbol, m]));
+  // Echt geld? Dan debatteert het parlement over je Bitvavo-geld (en niet meer over de nepgeld-portefeuille)
+  const profiel = (await db.laadProfiel?.().catch(() => null)) || {};
+  const bezitEcht = (await db.laadMijnBezit?.().catch(() => null)) || {};
+  const echt = echtAan(profiel, bezitEcht);
+  if (echt) log('ECHT GELD: het parlement belegt je Bitvavo-geld (elk besluit wordt een voorstel voor jou)');
 
   // 2. Bronnen ophalen (met live voortgang voor de statusbalk in de app)
   const vraagA = aanleiding?.find(a => a.soort === 'vraag');
   const vg = maakVoortgang(db, { fase: 'zitting', spoed: !!spoed, onderwerp: vraagA ? vraagA.tekst.replace(/^vraag van de eigenaar: /, 'Jouw vraag: ') : spoed ? spoed.titel : (aanleiding || []).filter(a => a.soort !== 'agenda').map(a => a.tekst).join(' · ') });
-  const ruw = await bronnen({ bezit: bezitVan(await db.loadState()), focus: [...(agenda || []).map(k => k.asset), ...(spoed?.assets || []), ...focus], nu, ...(uitgebreid ? { maxNieuws: U.nieuws } : {}) });
+  const ruw = await bronnen({ bezit: echt ? (bezitEcht.posities || []).filter(p => p.waar === 'Bitvavo').map(p => p.sym) : bezitVan(await db.loadState()), focus: [...(agenda || []).map(k => k.asset), ...(spoed?.assets || []), ...focus], nu, ...(uitgebreid ? { maxNieuws: U.nieuws } : {}) });
   ruw.fouten.forEach(f => log('⚠ bron mislukt:', f));
   if (spoed && !ruw.nieuws.some(n => n.url === spoed.url)) ruw.nieuws.unshift(spoed);
   if (!ruw.koersen.length) { await vg.stop(); throw new Error('Geen enkele koers opgehaald, ronde afgebroken.'); }
@@ -54,11 +62,13 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   const radar = kiesRadar(ruw, await db.loadState(), spoed, agenda, { focus, max: uitgebreid ? U.radar : RADAR_MAX });
   const pakket = maakPakket(ruw, ind, radar);
   // Vaste zitting: ook de langere termijn (echte dagkoersen) en wat wedmarkten verwachten
+  const dagInd = {};
   if (uitgebreid && extraBronnen) {
     try {
       const ex = await extraBronnen({ radar: radar.slice(0, U.dagkoersen), nu });
       for (const [sym, reeks] of Object.entries(ex.dag || {})) {
-        const regel = dagRegel(dagIndicatoren(reeks)); if (!regel) continue;
+        dagInd[sym] = dagIndicatoren(reeks);
+        const regel = dagRegel(dagInd[sym]); if (!regel) continue;
         const a = vindAsset(sym) || {}, crypto = a.soort === 'crypto';
         pakket.push({ id: `B${pakket.length + 1}`, kind: 'dagkoers', publisher: crypto ? 'Bitvavo (dagkoersen)' : 'Yahoo Finance (dagkoersen)', title: `${a.naam || sym} (${sym}) op de langere termijn: ${regel}`, url: crypto ? `https://bitvavo.com/nl/markets/${sym}-EUR` : `https://finance.yahoo.com/quote/${sym}`, published_at: `${reeks.at(-1).d}T21:00:00Z`, data: { sym } });
       }
@@ -145,7 +155,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   let seq = 0;
   const msg = (phase, extra) => ({ round_id: round.id, seq: ++seq, phase, created_at: new Date().toISOString(), sources: [], ...extra });
   // Vangnetten eerst: stop-loss en winstdoel (zonder debat)
-  for (const v of vangnetten(staat, prijzen, nu)) {
+  for (const v of echt ? [] : vangnetten(staat, prijzen, nu)) {
     await db.insertTrade({ round_id: round.id, t: nu.toISOString(), actie: v.actie, asset: v.asset, bedrag: v.bedrag, prijs: v.prijs, qty: v.qty, fee: v.fee, votes_for: null });
     const vt = vangnetTekst(v);
     await db.insertMessages([msg('systeem', { text: vt.systeem, action: { vangnet: v.reden, asset: v.asset, soort: v.soort } })]);
@@ -166,7 +176,16 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
 
   const recent = (await db.recentRounds(4)).map(r => `ronde ${r.no}: ${r.proposal ? `${r.proposal.actie} €${r.proposal.bedrag} ${r.proposal.asset}` : 'geen voorstel'} → ${r.outcome}${r.votes_for != null ? ` (${r.votes_for} voor)` : ''}`);
   const spoedBron = spoed && pakket.find(b => b.url === spoed.url);
-  const ctx = context({ traders: actief, pakket, staat, prijzen, recent }) + (spoedBron ? `\n\nSPOEDZITTING: deze ronde is extra ingelast vanwege net binnengekomen nieuws: [${spoedBron.id}] ${spoedBron.title} (${spoedBron.publisher}). Het raakt: ${spoed.assets.includes('MARKT') ? 'de hele markt' : spoed.assets.join(', ')}. Bespreek eerst wat dit nieuws betekent: is het goed of slecht nieuws, overdrijft de markt, zit het al in de koers? Kopen, verkopen of niks doen is allemaal mogelijk.` : '');
+  // Echt geld: de risicobewaker, de signalen en de context met jouw bezit en het plan
+  const stand = echt ? standUitBezit(bezitEcht, profiel) : null;
+  const opdrachtenRecent = echt ? await db.opdrachtenSinds(new Date(nu - 8 * 864e5).toISOString()).catch(() => []) : [];
+  const vsEcht = echt ? await db.openVoorspellingen?.().catch(() => []) || [] : [];
+  const signaalVan = (asset, richting) => signalen({ asset, richting, markt: Object.fromEntries(marktRows.map(m => [m.symbol, m])), dag: dagInd[asset], angst: ruw.fng, nieuws: ruw.nieuws, voorspellingen: vsEcht, nu });
+  let bvMarkten = null;
+  if (echt) { try { bvMarkten = new Set(Object.keys(await bitvavoKoersen())); } catch { /* dan controleert de order het later */ } }
+  const bewaker = echt ? risicobewaker({ bezit: bezitEcht, profiel, stand, markt: Object.fromEntries(marktRows.map(m => [m.symbol, m])), opdrachten: opdrachtenRecent, signaalVan, bitvavoMarkten: bvMarkten, nu }) : null;
+  const maakCtx = arg => echt ? contextEcht(context(arg), { bezit: bezitEcht, profiel, stand, recentOpdrachten: opdrachtenRecent }) : context(arg);
+  const ctx = maakCtx({ traders: actief, pakket, staat, prijzen, recent }) + (spoedBron ? `\n\nSPOEDZITTING: deze ronde is extra ingelast vanwege net binnengekomen nieuws: [${spoedBron.id}] ${spoedBron.title} (${spoedBron.publisher}). Het raakt: ${spoed.assets.includes('MARKT') ? 'de hele markt' : spoed.assets.join(', ')}. Bespreek eerst wat dit nieuws betekent: is het goed of slecht nieuws, overdrijft de markt, zit het al in de koers? Kopen, verkopen of niks doen is allemaal mogelijk.` : '');
   const vraag = aanleiding?.find(a => a.soort === 'vraag');
   const ctxAanleiding = (vraag ? `\n\nDEZE ZITTING IS AANGEVRAAGD DOOR DE EIGENAAR met de vraag: "${vraag.tekst.replace(/^vraag van de eigenaar: /, '')}". Beantwoord die vraag als parlement: doe een voorstel dat de vraag beantwoordt (kopen, verkopen of bewust niets doen). Zeg het eerlijk als de bronnen te weinig houvast geven.` : aanleiding?.length ? `\n\nAANLEIDING VAN DEZE ZITTING: ${aanleiding.map(a => a.tekst).join('; ')}.` : '')
     + (agenda?.length && !vraag ? `\nAGENDA VAN DE VOORZITTING (kansen die de voorzitter en de agendacommissie zagen, nog géén besluit): ${agenda.map(k => `${k.asset} ${k.richting} (score ${k.score}/10): ${k.waarom}`).join('; ')}. Bespreek deze kansen eerst, maar beoordeel ze zelf kritisch.` : '');
@@ -187,7 +206,11 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       if (h) herhaald.set(`${p.actie}|${p.asset}`, { p, h });
       return !h;
     });
-    const voorstel = kiesVoorstel(kandidaten, staat, (a, s, _st, _pr, uitPot) => magHandelen(a, s, staat, prijzen, nu, uitPot), prijzen);
+    const voorstel = kiesVoorstel(kandidaten, staat, echt ? bewaker : (a, s, _st, _pr, uitPot) => magHandelen(a, s, staat, prijzen, nu, uitPot), prijzen);
+    if (echt && !voorstel) {
+      const redenen = kandidaten.filter(p => p.actie !== 'NIKS' && p.asset).map(p => `${actieWoord(p.actie)} ${p.asset}: ${bewaker(p.actie, p.asset, staat, prijzen, p.uitPot, p.bedrag)}`).filter(r => !r.endsWith(': null'));
+      if (redenen.length) await db.insertMessages([msg('voorzitter', { trader_id: 'voorzitter', text: `De risicobewaker hield tegen: ${[...new Set(redenen)].slice(0, 4).join('; ')}.`, action: { risicobewaker: redenen } })]);
+    }
     if (herhaald.size) {
       const regels = [...herhaald.values()].map(({ p, h }) => `${actieWoord(p.actie)} ${p.asset} (om ${new Date(h.t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' })} afgewezen${h.voor != null ? ` met ${h.voor} stemmen voor` : ''}; koers sindsdien ${h.beweging >= 0 ? '+' : '−'}${Math.abs(h.beweging * 100).toFixed(1).replace('.', ',')}%, geen nieuw nieuws)`);
       await db.insertMessages([msg('voorzitter', { trader_id: 'voorzitter', text: `Niet opnieuw besproken, want er is niets veranderd: ${regels.join('; ')}.`, action: { herhaald: [...herhaald.values()].map(({ p, h }) => ({ actie: p.actie, asset: p.asset, afgewezen: h.t })) } })]);
@@ -206,7 +229,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       //    Eva opent → traders → Eva grijpt in → traders → Eva grijpt in → traders → Eva sluit af.
       //    Elk deel gaat eerst door de bronnencheck en komt dan live in de zaal.
       const vastDebat = debatVast(ctx + ctxAanleiding, voorstellen, voorstel, actief);
-      const toegestaan = [context({ traders: actief, pakket: [], staat, prijzen, recent: [] }), ...voorstellen.map(p => p.bedrag), voorstel.bedrag];
+      const toegestaan = [maakCtx({ traders: actief, pakket: [], staat, prijzen, recent: [] }), ...voorstellen.map(p => p.bedrag), voorstel.bedrag];
       const evaModel = MODELLEN.haiku.id;   // Eva leidt alleen het debat; Haiku kan dat prima en is 20× goedkoper dan Sonnet
       const goedeBeurten = [];                       // alles wat in de zaal gezegd is (zonder geschrapte bijdragen)
       const PER_DEEL = uitgebreid ? U.debatDelen : [4, 4, 3], DELEN = PER_DEEL.length, MAX_BEURTEN = PER_DEEL.reduce((a, b) => a + b, 0);
@@ -265,7 +288,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       // Compact: alleen de bronnen die in het debat genoemd zijn + de koers van de asset op tafel (scheelt kosten)
       const genoemd = new Set(goedeBeurten.flatMap(x => x.bronnen));
       const subset = pakket.filter(x => genoemd.has(x.id) || (x.kind === 'koers' && x.data.sym === voorstel.asset));
-      const ctxStem = context({ traders: actief, pakket: subset, staat, prijzen, recent: [] });
+      const ctxStem = maakCtx({ traders: actief, pakket: subset, staat, prijzen, recent: [] });
       const vast = stemPromptEnkel(ctxStem, voorstel, goedeBeurten, actief, { name: '', role: '', style: '' }).split('TAAK 3')[0];
       // Elke trader stemt met zijn eigen model. Opus en Fable stemmen met Sonnet (kosten); in de spaarstand stemt Sonnet met Haiku.
       const modelVan = t => { let k = t.model || START_MODEL[t.id] || 'haiku'; if (k === 'opus' || k === 'fable') k = 'sonnet'; if (spaarstand && k === 'sonnet') k = 'haiku'; return k; };
@@ -279,8 +302,24 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       (staat.pending ||= []).push({ t: nu.toISOString(), asset: voorstel.asset, actie: voorstel.actie, prijs: prijzen[voorstel.asset], votes: stemmen.map(s => ({ id: s.id, stem: s.stem })) });
 
       // 9. Uitslag
-      const nodig = voorstel.uitPot ? CONFIG.potStemmen : CONFIG.stemmenNodig;
-      if (voor >= nodig) {
+      const nodig = echt ? stemmenNodigEcht(voorstel, markt) : voorstel.uitPot ? CONFIG.potStemmen : CONFIG.stemmenNodig;
+      if (echt && voor >= nodig) {
+        // Echt geld: niet zelf uitvoeren, maar als voorstel naar jou (met stop en doel), binnen alle grenzen
+        const bp = bedragUitStemmen(stemmen, voorstel);
+        const zeker = voorspeller.aan ? zekerheidFactor(voorstel, openVoorspellingen.find(v => v.asset === voorstel.asset && new Date(v.tot) > nu)) : { factor: 1 };
+        const bedrag = voorstel.actie === 'KOOP' ? Math.round(bp.bedrag * zeker.factor / 5) * 5 : voorstel.bedrag;
+        const o = await parlementOpdracht({ db, voorstel, bedrag, voor, nodig, prijs: prijzen[voorstel.asset], bezit: bezitEcht, profiel, roundId: round.id, signaalLijst: signaalVan(voorstel.asset, voorstel.actie === 'KOOP' ? 'op' : 'neer'), nu });
+        if (o) {
+          uitkomst = 'VOORGELEGD';
+          const wat = o.kant === 'koop' ? `koop €${Math.round(o.bedrag)} ${o.asset}` : o.alles ? `verkoop alle ${o.asset}` : `verkoop €${Math.round(o.bedrag)} ${o.asset}`;
+          await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Aangenomen met ${voor} van ${actief.length} (${nodig} nodig). Voorgelegd aan de eigenaar: ${wat}${o.stop ? ` (stop-loss €${o.stop}, doel €${o.doel})` : ''}. Pas na zijn tik wordt het uitgevoerd.${o.reden ? ` ${o.reden}` : ''}`, action: { uitkomst, voor, bedrag: o.bedrag, voorgesteld: voorstel.bedrag, opdracht: o.id } })]);
+          tradeMelding = { titel: `Parlement wil: ${wat}`, tekst: `${voor} van de ${actief.length} stemmen voor. Tik om uit te voeren of af te wijzen.`, url: './#advies', prio: 4 };
+          trade = { voorgelegd: true, actie: voorstel.actie, asset: o.asset, bedrag: o.bedrag };
+        } else {
+          uitkomst = 'HUISREGEL';
+          await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Aangenomen met ${voor} stemmen, maar de risicobewaker vindt geen ruimte meer binnen het plan.`, action: { uitkomst, voor } })]);
+        }
+      } else if (voor >= nodig) {
         // Het bedrag bepalen de voorstemmers samen: het middelste bedrag (mediaan) van wat zij verstandig vinden
         const bp = bedragUitStemmen(stemmen, voorstel);
         const zeker = voorspeller.aan ? zekerheidFactor(voorstel, openVoorspellingen.find(v => v.asset === voorstel.asset && new Date(v.tot) > nu)) : { factor: 1 };
@@ -299,19 +338,19 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       } else {
         uitkomst = 'AFGEWEZEN';
         onthoudAfwijzing(staat, voorstel, prijzen[voorstel.asset], voor, nu);
-        await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Afgewezen: ${voor} van ${actief.length} voor, ${nodig} nodig${voorstel.uitPot ? ' (geld uit de dividendpot)' : ''}.`, action: { uitkomst, voor } })]);
+        await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: `Afgewezen: ${voor} van ${actief.length} voor, ${nodig} nodig${voorstel.uitPot ? ' (geld uit de dividendpot)' : ''}${echt && nodig === 7 ? ' (7 nodig: meer dan €200 of een munt buiten de top 10)' : ''}.`, action: { uitkomst, voor } })]);
       }
       // 9b. Uitleg in gewone taal: waarom, en wat verwachten we (komt in de app en in de melding)
       if (stemmen?.length) {
-        uitleg = await maakUitleg(llm, { voorstel: trade ? { ...voorstel, bedrag: trade.bedrag } : voorstel, uitkomst, voor, nodig: voorstel.uitPot ? CONFIG.potStemmen : CONFIG.stemmenNodig, totaal: actief.length, stemmen, naamVan,
+        uitleg = await maakUitleg(llm, { voorstel: trade ? { ...voorstel, bedrag: trade.bedrag } : voorstel, uitkomst, voor, nodig, totaal: actief.length, stemmen, naamVan,
           koers: marktRows.find(k => k.symbol === voorstel.asset), aanleiding, vraag: vraagA?.tekst?.replace(/^vraag van de eigenaar: /, '') });
         if (uitleg) {
           await db.insertMessages([msg('uitleg', { trader_id: 'voorzitter', text: uitleg.waarom, action: uitleg })]);
           await db.updateRound(round.id, { proposal: { ...voorstel, uitleg_kort: uitleg } });
-          if (tradeMelding && uitleg.melding) tradeMelding = { ...tradeMelding, tekst: uitleg.melding };
+          if (tradeMelding && uitleg.melding) tradeMelding = { ...tradeMelding, tekst: uitleg.melding + (trade?.voorgelegd ? ' Tik om uit te voeren of af te wijzen.' : '') };
         }
       }
-      if (tradeMelding) await push(tradeMelding);
+      if (tradeMelding) await push({ ...tradeMelding, db });
 
     }
 
@@ -320,7 +359,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     staat.laatsteZitting = { t: nu.toISOString(), prijzen: { ...prijzen }, vangnet: Object.entries(staat.positions || {}).filter(([s, p]) => { const r = p.qty * (prijzen[s] || 0) / p.cost - 1; return p.cost > 0 && (r <= CONFIG.stopLoss + 0.02 || r >= CONFIG.winstDoel - 0.02); }).map(([s]) => s) };
     const v = waarde(staat, prijzen), b = benchWaarde(staat, prijzen);
     bewaarIn(staat); await db.saveState(staat);
-    await db.insertSnapshot({ t: nu.toISOString(), value: round2(v), cash: round2(staat.cash), bench: round2(b) });
+    if (!echt) await db.insertSnapshot({ t: nu.toISOString(), value: round2(v), cash: round2(staat.cash), bench: round2(b) });   // bij echt geld zet de 5-minutencheck de grafiekpunten
     await db.upsertTraders(actief.map(t => ({
       id: t.id, goed: (t.goed || 0) + (stats[t.id]?.goed || 0), fout: (t.fout || 0) + (stats[t.id]?.fout || 0),
       voor: (t.voor || 0) + (stats[t.id]?.voor || 0), tegen: (t.tegen || 0) + (stats[t.id]?.tegen || 0), bronnen: (t.bronnen || 0) + (bronTeller[t.id] || 0),

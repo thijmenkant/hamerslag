@@ -41,7 +41,7 @@ export async function bitvavoMarkt(markt, { haal = globalThis.fetch } = {}) {
   const j = await r.json().catch(() => null);
   const m = Array.isArray(j) ? j[0] : j;
   if (!r.ok || !m?.market) throw new BitvavoFout(`Bitvavo kent markt ${markt} niet`);
-  return { markt: m.market, status: m.status, minEur: Number(m.minOrderInQuoteAsset || 5), minAantal: Number(m.minOrderInBaseAsset || 0), aantalDecimalen: Number(m.quantityDecimals ?? 8), eurDecimalen: Number(m.notionalDecimals ?? 2) };
+  return { markt: m.market, status: m.status, minEur: Number(m.minOrderInQuoteAsset || 5), minAantal: Number(m.minOrderInBaseAsset || 0), aantalDecimalen: Number(m.quantityDecimals ?? 8), eurDecimalen: Number(m.notionalDecimals ?? 2), tick: Number(m.tickSize || 0) || null };
 }
 
 // Naar beneden afronden op n decimalen (nooit meer kopen/verkopen dan bedoeld), als tekst zoals Bitvavo wil
@@ -99,4 +99,42 @@ export async function bitvavoGeschiedenis({ maxPaginas = 10, ...opts } = {}) {
     if (!j?.totalPages || page >= j.totalPages) break;
   }
   return items;
+}
+
+// Prijs naar beneden afronden op de tickSize van de markt (een stop iets lager is veiliger dan iets hoger)
+export function opTick(prijs, tick) {
+  if (!tick) return String(Number(prijs.toPrecision(5)));
+  const n = Math.max(0, -Math.floor(Math.log10(tick) + 1e-9));
+  return (Math.floor(prijs / tick + 1e-9) * tick).toFixed(n);
+}
+
+// Echte stop-loss-order op Bitvavo: verkoopt vanzelf (market) als de koers op of onder 'stop' komt.
+// Zo werkt de stop ook als GitHub of jij even niet reageert.
+export async function plaatsStopLoss({ markt, aantal, stop, info, clientOrderId, operatorId, ...opts }) {
+  const body = { market: markt, side: 'sell', orderType: 'stopLoss', amount: omlaag(aantal, info.aantalDecimalen), triggerAmount: opTick(stop, info.tick), triggerType: 'price', triggerReference: 'lastTrade', clientOrderId, operatorId };
+  const j = await bitvavoVerzoek('POST', '/v2/order', body, opts);
+  return { orderId: j?.orderId, status: j?.status, aantal: Number(body.amount), stop: Number(body.triggerAmount) };
+}
+
+// Status van een order opvragen (bijv. is de stop-loss afgegaan?)
+export async function orderStatus({ markt, orderId, ...opts }) {
+  const j = await bitvavoLees(`/v2/order?market=${encodeURIComponent(markt)}&orderId=${encodeURIComponent(orderId)}`, opts);
+  const gevuld = Number(j?.filledAmount || 0), gevuldEur = Number(j?.filledAmountQuote || 0);
+  return { status: j?.status, aantal: gevuld, eur: gevuldEur, gemPrijs: gevuld > 0 ? gevuldEur / gevuld : null, kosten: Number(j?.feePaid || 0) };
+}
+
+// Een open order annuleren (bijv. de stop-loss voordat we zelf alles verkopen)
+export async function annuleerOrder({ markt, orderId, operatorId, ...opts }) {
+  return bitvavoVerzoek('DELETE', `/v2/order?market=${encodeURIComponent(markt)}&orderId=${encodeURIComponent(orderId)}&operatorId=${operatorId}`, undefined, opts);
+}
+
+// Stortingen en opnames in euro (voor je netto inleg: waar meten we winst en verlies tegen af?)
+export function nettoInleg(items) {
+  let n = 0, gezien = false;
+  for (const it of items) {
+    const type = String(it.type || '').toLowerCase();
+    if (type === 'deposit' && String(it.receivedCurrency || '').toUpperCase() === 'EUR') { n += Number(it.receivedAmount || 0); gezien = true; }
+    if (type === 'withdrawal' && String(it.sentCurrency || '').toUpperCase() === 'EUR') { n -= Number(it.sentAmount || 0); gezien = true; }
+  }
+  return gezien ? Math.round(n * 100) / 100 : null;
 }

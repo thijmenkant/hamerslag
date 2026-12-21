@@ -12,9 +12,10 @@
 import { ADVIES, CONFIG, beursOpen, vindAsset } from './config.js';
 import { assetsUitVraag } from './vraag.js';
 import { fetchBitvavo } from './sources.js';
-import { heeftBitvavo, bitvavoSaldo, bitvavoGeschiedenis, kostprijzen } from './bitvavo.js';
+import { heeftBitvavo, bitvavoSaldo, bitvavoGeschiedenis, kostprijzen, nettoInleg } from './bitvavo.js';
 import { meld } from './bronstatus.js';
-import { maakVoorstellen, voerUit, grenzen } from './uitvoeren.js';
+import { maakVoorstellen, voerUit, grenzen, naControle } from './uitvoeren.js';
+import { echtAan, kernCheck, echtBijhouden } from './echtgeld.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const r2 = v => Math.round(v * 100) / 100;
@@ -40,8 +41,8 @@ export async function verversBezit({ db, nu = new Date(), prijzenBitvavo = fetch
       // aankoopprijzen hoogstens elke 6 uur opnieuw (de geschiedenis verandert alleen als jij iets doet)
       let aankoop = oud.aankoop;
       if (!aankoop?.t || nu - new Date(aankoop.t) > 6 * 3600e3 || s.some(x => x.sym !== 'EUR' && !aankoop.per?.[x.sym])) {
-        try { aankoop = { t: nu.toISOString(), per: kostprijzen(await geschiedenis()) }; }
-        catch (e) { log('⚠ Bitvavo-geschiedenis:', e.message); aankoop = { t: nu.toISOString(), per: aankoop?.per || {}, fout: e.message }; }
+        try { const items = await geschiedenis(); aankoop = { t: nu.toISOString(), per: kostprijzen(items), inleg: nettoInleg(items) ?? aankoop?.inleg ?? null }; }
+        catch (e) { log('⚠ Bitvavo-geschiedenis:', e.message); aankoop = { t: nu.toISOString(), per: aankoop?.per || {}, inleg: aankoop?.inleg ?? null, fout: e.message }; }
       }
       for (const x of s) {
         if (x.sym === 'EUR') { bitvavo.eur = r2(x.aantal); continue; }
@@ -63,7 +64,7 @@ export async function verversBezit({ db, nu = new Date(), prijzenBitvavo = fetch
   });
   const posities = [...bitvavo.posities, ...handmatig].sort((a, b) => (b.waarde || 0) - (a.waarde || 0));
   const belegd = posities.reduce((a, p) => a + (p.waarde || 0), 0);
-  const data = { ...oud, t: nu.toISOString(), bitvavo, handmatig, posities, belegd: r2(belegd), totaal: r2(belegd + (bitvavo.eur || 0)) };
+  const data = { ...oud, t: nu.toISOString(), bitvavo, handmatig, posities, belegd: r2(belegd), totaal: r2(belegd + (bitvavo.eur || 0)), prijzen: { BTC: prijsVan('BTC'), ETH: prijsVan('ETH') } };
   await db.zetMijnBezit(data);
   return { data, profiel };
 }
@@ -105,7 +106,8 @@ VRAAG VAN DE BELEGGER: "${vraag}"
 
 REGELS:
 - Gebruik alleen de gegevens hierboven. Verzin geen koersen, cijfers of nieuws. Weet je iets niet, zeg dat.
-- Pas het advies aan het profiel aan. Nooit meer dan 25% van het totale beleggingsbedrag in één losse munt of één los aandeel; brede ETF's mogen meer. Raad nooit lenen, hefboom of short gaan aan.
+- Pas het advies aan het profiel aan. Hoogstens 35% in Bitcoin, 25% in Ethereum en 10% in elke andere munt of elk los aandeel; brede ETF's mogen meer. Laat altijd 10% in euro staan. Raad nooit lenen, hefboom of short gaan aan.${uitvoeren?.plan ? `
+- HET PLAN van de belegger op Bitvavo: een kern van Bitcoin (35%) en Ethereum (20%) die vanzelf wordt opgebouwd en 1× per maand bijgesteld, een actief deel (hoogstens 30%) waarin het parlement handelt, en minstens 10% euro-buffer. Houd je advies binnen dat plan; stel je iets anders voor, zeg dan waarom.` : ''}
 - 'WACHTEN' of 'NIET DOEN' is vaak het beste advies. Zeg dat gerust.
 - Grote bedragen: liever in 2 à 3 delen instappen dan alles tegelijk.
 - 'bedrag' is wat de belegger NU doet: precies één order. Bij gespreid instappen zet je alleen het eerste deel in 'bedrag' en beschrijf je het vervolg in 'hoe'.${uitvoeren ? `
@@ -159,7 +161,7 @@ const kopVan = a => {
 export async function beantwoord({ db, llm, vraag, bezit, profiel, nu = new Date() }) {
   const ctx = await adviesContext({ db, vraag, bezit, profiel, nu });
   const start = llm.verbruik?.usd || 0;
-  const uitv = profiel.uitvoeren === true ? grenzen(profiel, bezit) : null;
+  const uitv = profiel.uitvoeren === true ? { ...grenzen(profiel), plan: echtAan(profiel, bezit) } : null;
   const j = await llm.vraagJson(adviesPrompt(vraag, ctx.tekst, uitv), { maxTokens: 4000, model: ADVIES.model, effort: ADVIES.effort });
   const antwoord = { ...controleerAdvies(j, ctx), kop: null, kostenUsd: r2(((llm.verbruik?.usd || 0) - start) * 1e4) / 1e4 };
   antwoord.kop = kopVan(antwoord);
@@ -187,6 +189,17 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOptie
     uit.orders = await voerUit({ db, push, bezit, profiel, nu, ...uitvoerOpties });
     if (uit.orders.some(o => o.status === 'uitgevoerd')) await db.zetMijnBezit(bezit);   // aankoopprijzen straks opnieuw uitrekenen
   } catch (e) { log('⚠ uitvoeren mislukt:', e.message); }
+  // Stop-losses op Bitvavo in de gaten houden, en aankopen nakijken na 7 en 30 dagen
+  if (profiel.uitvoeren === true && bezit.bitvavo?.ok) {
+    const prijsVan = sym => bezit.posities?.find(p => p.sym === sym)?.prijs ?? bezit.prijzen?.[sym] ?? null;
+    try { uit.stops = await naControle({ db, push, nu, prijsVan, ...(uitvoerOpties.status ? { status: uitvoerOpties.status } : {}) }); } catch (e) { log('⚠ nacontrole mislukt:', e.message); }
+  }
+  // Echt geld: maatstaf, noodrem, grafiek, weekoverzicht en de kern (Bitcoin/Ethereum volgens plan)
+  if (echtAan(profiel, bezit)) {
+    try { Object.assign(uit, await echtBijhouden({ db, push, bezit, profiel, nu })); } catch (e) { log('⚠ echt geld bijhouden mislukt:', e.message); }
+    try { uit.kern = await kernCheck({ db, push, bezit, profiel, nu }); } catch (e) { log('⚠ kern mislukt:', e.message); }
+    await db.zetMijnBezit(bezit);
+  }
   const staat = await db.loadState().catch(() => null);
   const budgetOp = !!staat?.kosten?.gestopt;
 

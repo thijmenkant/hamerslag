@@ -25,6 +25,9 @@ export function naarMarktRijen(koersen, bestaand = {}, { historie = true } = {})
 // Waarde van de portefeuille vastleggen (lijn in de grafiek), met de nieuwste prijzen
 export async function snapshotNu(db, staat, nu = new Date()) {
   if (!staat || staat.cash == null || !db.insertSnapshot) return;
+  // Belegt het parlement je echte geld, dan zet de 5-minutencheck de grafiekpunten (je echte waarde), niet de nepgeld-portefeuille
+  const p = await db.laadProfiel?.().catch(() => null);
+  if (p?.parlement === true && p?.uitvoeren === true) return;
   const prijzen = Object.fromEntries((await db.loadMarket()).map(m => [m.symbol, Number(m.price)]));
   await db.insertSnapshot({ t: nu.toISOString(), value: round2(waarde(staat, prijzen)), cash: round2(staat.cash), bench: round2(benchWaarde(staat, prijzen)) });
 }

@@ -6,7 +6,7 @@ export const env = (k, d = undefined) => (process.env[k] === undefined || proces
 
 export const CONFIG = {
   model: env('CLAUDE_MODEL', 'claude-haiku-5-5'),   // voorstellen, debat en controle (snel en goedkoop)
-  budgetEur: Number(env('BUDGET_EUR', 50)),          // harde stop per maand voor de AI-kosten
+  budgetEur: Number(env('BUDGET_EUR', 25)),          // harde stop per maand voor de AI-kosten
   spaarstandVanaf: 0.7,                              // vanaf 70% van het budget stemmen ook de Sonnet-traders met Haiku
   effort: env('AI_EFFORT', 'low'),                   // hoe lang de modellen eerst nadenken (betaald als output): low = kort en goedkoop
   startKapitaal: 1000,          // euro nepgeld
@@ -124,12 +124,35 @@ export const ADVIES = {
   // Uitvoeren (na jouw akkoord). Max per order en per week kun je in je profiel lager of hoger zetten.
   maxPerOrder: 500,                                  // euro per order
   maxPerWeek: 1000,                                  // euro aan aankopen per 7 dagen
-  maxPerMunt: 0.25,                                  // nooit meer dan 25% van je beleggingsgeld in één munt
   koersMarge: 0.03,                                  // niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog
   voorstelUren: 3,                                   // zo lang kun je op Uitvoeren drukken
   akkoordMinuten: 90,                                // na je akkoord moet de order binnen deze tijd geplaatst zijn, anders vervalt hij
   operatorId: Number(env('BITVAVO_OPERATOR_ID', '1001')),   // verplicht bij Bitvavo: een vast nummer voor 'deze bot'
 };
+
+// Echt geld: het parlement belegt je Bitvavo-geld (aan in je profiel: Uitvoeren + 'Het parlement belegt mijn geld').
+// Plan: kern (Bitcoin + Ethereum, vaste verdeling, maandelijks bijstellen), actief deel (de traders), euro-buffer.
+// Elke order blijft een knop voor jou: niets zonder jouw tik.
+export const ECHT = {
+  kern: { BTC: 0.35, ETH: 0.20 },        // doelverdeling van de kern (van je totale Bitvavo-waarde)
+  maxPerMunt: { BTC: 0.35, ETH: 0.25 },  // hoogstens dit deel in één munt ...
+  maxAnderMunt: 0.10,                    // ... en elke andere munt hoogstens 10%
+  actiefDeel: 0.30,                      // waarmee de traders vrij handelen (alle munten behalve de kern)
+  buffer: 0.10,                          // altijd minstens 10% in euro laten staan
+  minTrade: 50,                          // kleinere trades kosten naar verhouding te veel
+  maxAankopenPerWeek: 3,                 // nieuwe aankopen van het parlement per 7 dagen
+  maxActieveMunten: 4,                   // hoogstens 4 munten tegelijk in het actieve deel
+  afkoelUren: 48,                        // dezelfde munt niet binnen 48 uur opnieuw
+  minSignalen: 2,                        // van de 5: trend, RSI, nieuws, angstmeter, dagvoorspelling
+  extraStemBoven: 200,                   // meer dan €200 of een munt buiten de top 10: 7 stemmen nodig
+  topRank: 10,
+  stop: 0.10, doel: 0.20,                // standaard stop-loss en doel van het parlement (winst ≥ 2× verlies)
+  noodrem: -0.15,                        // 15% verlies op alles wat je inlegde: niets meer kopen
+  noodremUit: -0.10,
+  herbalanceer: 0.05,                    // de kern 1× per maand terug naar de verdeling als hij 5%-punt afwijkt
+  maatstaf: { BTC: 0.65, ETH: 0.35 },    // waarmee we ons meten: alles op dag 1 in BTC/ETH en niets meer doen
+};
+export const maxVoorMunt = sym => ECHT.maxPerMunt[sym] ?? ECHT.maxAnderMunt;
 
 export const ZITTING = {
   // Vaste zittingen, 7 per dag (Nederlandse tijd), altijd, zonder voorzitting vooraf. Afgestemd op de Amerikaanse

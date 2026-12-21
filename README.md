@@ -95,7 +95,7 @@ Tabblad **Variables** → *New repository variable*:
 
 | Naam | Waarde |
 |---|---|
-| `BUDGET_EUR` | `50` |
+| `BUDGET_EUR` | `25` |
 | `SEC_CONTACT` | je e-mailadres (de SEC vraagt dit van iedereen die hun gratis meldingen ophaalt) |
 | `APP_URL` | de link van je app (vul je in na stap 7) |
 
@@ -222,7 +222,7 @@ Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat z
 1. Advies "Bijkopen €150 ETH" → in het advies staat een voorstel met **Uitvoeren** / **Afwijzen** (3 uur geldig). Het bedrag is al binnen je grenzen gezet.
 2. Jij drukt op Uitvoeren (en bevestigt). De app kan alleen dat: akkoord of afgewezen. Bedrag en munt kan de app niet veranderen (de database staat het niet toe).
 3. Bij de volgende check (± 5 à 15 minuten, GitHub is soms later) controleert de motor alles opnieuw en plaatst een market-order. Je krijgt een melding: "Gekocht: 0,05 ETH voor €150".
-- **Grenzen:** max per order (standaard €500) en per week (standaard €1.000), allebei aan te passen in je profiel; nooit meer dan 25% van je beleggingsgeld in één munt; niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog; vervalt als de order niet binnen 90 minuten na je akkoord geplaatst kon worden. Te weinig vrij geld → kleiner bedrag of geen order.
+- **Grenzen:** max per order (standaard €500) en per week (standaard €1.000), allebei aan te passen in je profiel; Bitcoin max 35%, Ethereum max 25% en elke andere munt max 10% van je geld op Bitvavo, en altijd 10% euro achter de hand; niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog; vervalt als de order niet binnen 90 minuten na je akkoord geplaatst kon worden. Te weinig vrij geld → kleiner bedrag of geen order.
 - **Nooit dubbel:** elke order krijgt een vast nummer en wordt nooit automatisch opnieuw geprobeerd. Kwam er geen antwoord van Bitvavo, dan krijg je een melding om in de Bitvavo-app te kijken.
 - **Noodstop:** zet Uitvoeren uit in je profiel. Alles wat nog openstaat vervalt meteen bij de volgende check.
 - **Sleutel:** "Inzien" + "Handelen". **Nooit "Opnemen"**: dan kan er nooit geld of crypto van je account af, ook niet als de sleutel uitlekt.
@@ -231,6 +231,22 @@ Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat z
 1. Supabase → **SQL Editor** → plak opnieuw de hele `supabase/schema.sql` → **Run** (dat maakt de tabellen `adviezen`, `mijn_profiel`, `mijn_bezit` en `opdrachten`). Controleer dat **"Allow new users to sign up" UIT** staat: wie kan inloggen, kan op Uitvoeren drukken.
 2. Bitvavo koppelen: Bitvavo → Instellingen → API → nieuwe sleutel met **"Inzien"**, plus **"Handelen"** als je de knop Uitvoeren wilt. **Nooit "Opnemen".** Zet de sleutel in GitHub (Settings → Secrets and variables → Actions) als `BITVAVO_KEY` en het geheim als `BITVAVO_SECRET`. De controle-taak laat zien of de sleutel werkt en of hij mag handelen.
 3. Voor de knop: zet in de app bij Mijn profiel **Uitvoeren** aan en kies je grenzen.
+4. Wil je dat het parlement je echte geld belegt: zet ook **Het parlement belegt mijn echte geld** aan en vul bij inzet je bedrag in (bijvoorbeeld €3.000).
+
+### Het parlement belegt je echte geld (plan)
+Staan **Uitvoeren** en **Het parlement belegt mijn echte geld** aan, dan debatteren de traders niet meer over nepgeld maar over je geld op Bitvavo. Elke order komt eerst als voorstel bij jou (melding + knop op Home, Portefeuille en Mijn advies); pas na jouw tik koopt Hamerslag.
+
+| Deel | Wat | Regel |
+|---|---|---|
+| **Kern** | 35% Bitcoin, 20% Ethereum | Meteen opgebouwd (bij €3.000: €1.050 BTC en €600 ETH; geldt niet voor max per order/week). Eén keer per maand bijgesteld als hij 5 procentpunt of meer afwijkt. |
+| **Actief deel** | max 30% | De traders debatteren en stemmen. Alleen crypto op Bitvavo, max 10% per munt, max 4 munten, max 3 aankopen per week, 48 uur rust per munt, minstens €50 per trade. |
+| **Buffer** | min 10% euro | Wordt nooit uitgegeven. |
+
+- **Risicobewaker** (gewone code, kost niets): een voorstel komt alleen in stemming als het aan alle regels voldoet én minstens 2 van 5 signalen heeft: trend, RSI, belangrijk nieuws, angstmeter, dagvoorspelling. Zo wordt er niet te vaak gehandeld.
+- **Stemmen:** 6 van 10 voor; 7 van 10 bij meer dan €200 of een munt buiten de top 10.
+- **Stop-loss en doel** bij elke aankoop uit het actieve deel (standaard −10% / +20%, het doel minstens 2× de stop). Na de aankoop zet Hamerslag een echte stop-loss-order op Bitvavo; die verkoopt ook als de motor even niet draait.
+- **Noodrem:** staat je geld 15% onder je inleg, dan koopt Hamerslag niets meer tot het weer boven −10% staat. Je krijgt een melding.
+- **Maatstaf:** vergeleken met "niets doen" = op dag 1 65% Bitcoin en 35% Ethereum kopen. Elk uur een punt in de grafiek, zondag een weekoverzicht als melding.
 
 Zonder Bitvavo-koppeling werkt het ook: vul je bezit dan zelf in bij je profiel.
 
@@ -260,6 +276,7 @@ node test/reservebronnen.js     # prijscontrole, reservebronnen en ECB/Fed-nieuw
 node test/extrabronnen.js       # nieuws per aandeel, cijferkalender, SEC, FRED en een ronde met de echte bronnenketen
 node test/advies.js             # Mijn advies: Bitvavo-handtekening, aankoopprijzen, advies en seintjes
 node test/uitvoeren.js          # Uitvoeren: voorstel → akkoord → order, grenzen, koerscheck, noodstop, fouten
+node test/echtgeld.js           # Echt geld: kern, risicobewaker, signalen, noodrem, maatstaf, zitting → voorstel → order + stop-loss
 ```
 
 De weeksimulatie laat ook zien hoeveel zittingen er komen en wat het ongeveer kost.

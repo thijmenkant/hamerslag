@@ -298,6 +298,13 @@ create table if not exists opdrachten (
   reden text,
   uitgevoerd_at timestamptz
 );
+-- Echt geld via het parlement: wat voor voorstel (kern / actief deel / advies), van wie, en de stop-loss en het doel.
+alter table opdrachten add column if not exists soort text;
+alter table opdrachten add column if not exists bron text;
+alter table opdrachten add column if not exists round_id bigint;
+alter table opdrachten add column if not exists stop numeric;
+alter table opdrachten add column if not exists doel numeric;
+alter table opdrachten add column if not exists signalen jsonb;
 create index if not exists opdrachten_status on opdrachten (status);
 alter table opdrachten enable row level security;
 revoke all on opdrachten from anon, authenticated;
