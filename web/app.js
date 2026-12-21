@@ -937,7 +937,9 @@ function route() {
   if (tab === 'home') renderHome(); else if (tab === 'markt') renderMarktView(); else if (tab === 'portefeuille') renderPortefeuille(); else if (tab === 'bronnen') renderBronnen(); else if (tab === 'voorspel') renderVoorspel(); else if (tab === 'advies') openAdvies(); else renderTraders();
 }
 addEventListener('hashchange', route);
-let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { const h = location.hash.slice(1) || 'home'; if (h === 'home') renderHome(); if (h === 'portefeuille') tekenPf(); }, 150); });
+// Alleen opnieuw tekenen als de breedte verandert: iOS vuurt 'resize' af bij elke scroll (adresbalk in/uit),
+// en de hele pagina opnieuw opbouwen tijdens het scrollen liet de onderbalk haperen.
+let rt, laatsteBreedte = innerWidth; addEventListener('resize', () => { if (innerWidth === laatsteBreedte) return; laatsteBreedte = innerWidth; clearTimeout(rt); rt = setTimeout(() => { const h = location.hash.slice(1) || 'home'; if (h === 'home') renderHome(); if (h === 'portefeuille') tekenPf(); }, 150); });
 
 // ---------- WEDDENSCHAPPEN (Polymarket, nepgeld) ----------
 // Per weddenschap in één oogopslag: waarop het geld staat (JA of NEE), hoeveel, wat het nu waard is,

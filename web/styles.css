@@ -9,14 +9,20 @@
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 html,body{background:var(--bg);color:var(--tx);font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
-body{min-height:100vh}
+html,body{overflow-x:hidden;overscroll-behavior-y:none}
+@supports (overflow:clip){html,body{overflow-x:clip}}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh;-webkit-tap-highlight-color:transparent}
+img,svg,canvas,video{max-width:100%}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 a{color:#C2410C;text-decoration:none}
 .mono{font-family:var(--mono)} .up{color:var(--up)} .dn{color:var(--dn)} .mut{color:var(--mut)}
 .app{max-width:1180px;margin:0 auto;padding:16px 16px calc(100px + var(--safe-b))}
 
 /* top */
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;min-width:0}
+.top-r{display:flex;gap:8px;align-items:center;min-width:0}
+.top-r .pill{min-width:0;overflow:hidden}.top-r #status{overflow:hidden;text-overflow:ellipsis}
 .brand{display:flex;align-items:center;gap:11px}
 .logo{width:42px;height:42px;display:block;border-radius:11px;flex:none;box-shadow:0 4px 14px rgba(255,82,0,.30)}
 .brand h1{white-space:nowrap;font-family:var(--head);font-size:19px;font-weight:700;letter-spacing:-.02em}
@@ -158,7 +164,7 @@ nav.tabs svg{width:22px;height:22px}
 .pagetitle{font-family:var(--head);font-size:28px;font-weight:700;letter-spacing:-.02em;margin:4px 0 14px}
 
 /* 3D zaal */
-#zaal3d{position:fixed;inset:0;z-index:30;background:#EEF2F8;display:none}
+#zaal3d{position:fixed;inset:0;z-index:30;background:#EEF2F8;display:none;overflow:hidden;overscroll-behavior:none}
 #zaal3d.on{display:block}
 #zaal3d canvas{display:block;width:100%;height:100%;touch-action:none}
 .hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;padding:14px 14px 0;pointer-events:none}
@@ -719,3 +725,24 @@ details.card>summary{list-style:none;cursor:pointer}details.card>summary::-webki
 .adv-weg,.adv-plus{border:1px solid var(--line2);background:var(--card);border-radius:10px;font:700 14px Inter,system-ui,sans-serif;color:var(--mut);cursor:pointer}
 .adv-plus{align-self:flex-start;padding:7px 12px;font-size:12.5px}
 .adv-uitleg ol{padding-left:18px;margin:0;font-size:13px;line-height:1.5}.adv-uitleg li{margin-bottom:4px}
+
+/* ---------- Mobiel: alles staat vast ---------- */
+/* Onderbalk op een eigen laag, zodat hij bij hard scrollen/terugveren niet hapert. */
+nav.tabs{will-change:transform;-webkit-backface-visibility:hidden;backface-visibility:hidden;overscroll-behavior:none;touch-action:manipulation}
+nav.tabs a{overflow:hidden;white-space:nowrap;-webkit-user-select:none;user-select:none}
+@media (max-width:440px){
+  /* geen blur op mobiel: die flikkert in iOS tijdens het scrollen */
+  nav.tabs{background:rgba(255,255,255,.98);backdrop-filter:none;-webkit-backdrop-filter:none;transform:translateZ(0)}
+}
+/* Invoervelden minimaal 16px: anders zoomt iPhone in en kun je de pagina opzij schuiven. */
+@media (max-width:819px){
+  input,select,textarea,.vr-in input,.adv-form input,.adv-form select,.adv-form textarea{font-size:16px}
+}
+@media (max-width:360px){
+  .app{padding-left:10px;padding-right:10px}
+  .brand{gap:8px}.brand h1{font-size:17px}.logo{width:32px;height:32px}
+  .top .pill{padding:5px 8px;font-size:11px;gap:5px}
+  nav.tabs{left:4px;right:4px;padding:4px}
+  nav.tabs a{font-size:8.5px;min-height:48px}nav.tabs svg{width:18px;height:18px}
+}
+
