@@ -284,7 +284,7 @@ const verwerk = (ref, o) => { const e = ref.saldo.find(x => x.sym === 'EUR'); e.
   assert.equal(bezit.noodrem.aan, false, 'noodrem eraf boven −20%');
   assert.ok(meldingen.some(m => m.titel === 'Noodrem eraf: er mag weer gekocht worden'));
   const w = meldingen.findLast(m => m.titel.startsWith('Week:')); const weken = meldingen.filter(m => m.titel.startsWith('Week:')).length;
-  assert.ok(w && w.titel.includes('€2.500') && w.tekst.includes('Niets doen'), 'weekoverzicht op zondag');
+  assert.ok(w && w.titel.includes('€2.500') && !w.tekst.includes('Niets doen') && /trade/.test(w.tekst), 'weekoverzicht op zondag, zonder vergelijking');
   await echtBijhouden({ db, push, bezit, profiel, nu: new Date(zondag.getTime() + 3600e3) });
   assert.equal(meldingen.filter(m => m.titel.startsWith('Week:')).length, weken, 'één weekoverzicht per week');
   // ETH-koers ontbreekt: noodrem en grafiek werken toch (alleen de Bitcoin-koers is nodig)

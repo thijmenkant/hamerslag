@@ -218,8 +218,7 @@ export async function echtBijhouden({ db, push, bezit, profiel, nu = new Date() 
     const deze = (await db.opdrachtenSinds(sinds).catch(() => [])).filter(o => o.status === 'uitgevoerd');
     const kosten = deze.reduce((a, o) => a + (Number(o.resultaat?.kosten) || 0), 0);
     const vorige = bezit.weekrapport?.waarde;
-    const verschil = bench != null ? stand.basis - bench : null;
-    await push?.({ titel: `Week: ${eur(stand.basis)} (${pct(resultaat)})`, tekst: `${vorige ? `Deze week ${pct(stand.basis / vorige - 1)}. ` : ''}${verschil != null ? `Niets doen (alles in Bitcoin) had ${eur(bench)} opgeleverd: ${verschil >= 0 ? '+' : '−'}${eur(Math.abs(verschil))} voor het parlement. ` : ''}${deze.length} trade${deze.length === 1 ? '' : 's'}, ${eur(kosten)} kosten.`, url: './#echt', prio: 3, db });
+    await push?.({ titel: `Week: ${eur(stand.basis)} (${pct(resultaat)})`, tekst: `${vorige ? `Deze week ${pct(stand.basis / vorige - 1)}. ` : ''}${deze.length} trade${deze.length === 1 ? '' : 's'}, ${eur(kosten)} kosten.`, url: './#echt', prio: 3, db });
     bezit.weekrapport = { datum: t.datum, waarde: r2(stand.basis) };
   }
   return { bench, resultaat };

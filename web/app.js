@@ -321,11 +321,9 @@ const echtSnaps = () => A?.snapshots || A?.bezit?.grafiek || [];   // je echte g
 const openVoorstellen = () => (A?.opdrachten || []).filter(o => o.status === 'voorstel' && new Date(o.geldig_tot) > new Date());
 const wachtKaart = (open = openVoorstellen()) => { return open.length ? `<div class="card echt-wacht"><div class="card-h"><h2>Wacht op jou <span class="pill">${open.length}</span></h2><span class="mut" style="font-size:12px">pas na jouw tik koopt Hamerslag</span></div><div class="card-b">${open.map(opdrachtBlok).join('')}</div></div>` : ''; };
 const noodremBalk = s => s.noodrem ? `<div class="alarm rood"><b>Noodrem staat aan</b><span>Je geld staat meer dan 25% onder je inleg. Hamerslag koopt niets tot het boven −20% herstelt. De verkoopgrenzen werken gewoon door.</span></div>` : '';
-const tovNiets = s => s.bench != null ? `<span title="Wat je had gehad als je op dag 1 alles in Bitcoin had gestoken en niets meer had gedaan"><b class="${s.waarde - s.bench >= 0 ? 'up' : 'dn'}">${s.waarde - s.bench >= 0 ? '+' : '−'}${eur(Math.abs(s.waarde - s.bench), 0)}</b> t.o.v. niets doen</span>` : '';
 function tekenEchtLijn(c, opties) {
   const s = echtStand(), pts = echtSnaps();
   lijn(c, [
-    { data: pts.map(x => Number(x.bench)).concat(s.bench ?? []), color: '#A3AAC2', dash: true, w: 1.5 },
     { data: pts.map(x => Number(x.value)).concat(s.waarde), color: '#F25600', w: 2.4, fill: 'rgba(242,86,0,.12)' },
   ], opties);
 }
@@ -353,10 +351,10 @@ function renderEchtPortefeuille() {
       <div class="card hero">
         <span class="eyebrow">Totale waarde · echt geld op Bitvavo</span>
         <div class="money"><span class="cur">€</span><span class="big">${heel}</span><span class="cents">,${cent}</span></div>
-        <div class="chips">${s.r != null ? `<span class="chip ${s.r >= 0 ? 'up' : 'dn'}">${eur(s.waarde - s.inleg)} · ${pct(s.r)} op ${eur(s.inleg, 0)} inleg</span>` : ''}${s.bench != null ? `<span class="chip">niets doen: ${eur(s.bench, 0)}</span>` : ''}</div>
-        <canvas id="pfChart" style="height:190px" aria-label="Je geld tegen niets doen"></canvas>
-        <div class="legend" style="grid-template-columns:repeat(2,auto);justify-content:start;gap:8px 18px"><span><i style="background:#F25600"></i>Parlement + jij</span><span><i style="background:#A3AAC2"></i>Niets doen (alles in Bitcoin)</span></div>
-        ${s.sinds ? `<p class="mut adv-klein" style="margin:8px 0 0">Gemeten sinds ${dag(s.sinds)}. Stortingen tellen bij allebei mee.</p>` : ''}
+        <div class="chips">${s.r != null ? `<span class="chip ${s.r >= 0 ? 'up' : 'dn'}">${eur(s.waarde - s.inleg)} · ${pct(s.r)} op ${eur(s.inleg, 0)} inleg</span>` : ''}</div>
+        <canvas id="pfChart" style="height:190px" aria-label="Je geld door de tijd"></canvas>
+        
+        ${s.sinds ? `<p class="mut adv-klein" style="margin:8px 0 0">Gemeten sinds ${dag(s.sinds)}.</p>` : ''}
       </div>
       <div class="card"><div class="card-h"><h2>Verdeling volgens plan</h2><span class="mut" style="font-size:12px">streepje = doel</span></div>
         <div class="card-b oma">${verdelingHtml(s)}
@@ -527,22 +525,10 @@ function tijdlijnKaart() {
 }
 const tekenTijdlijn = () => { const el = $('#tijdlijn'); if (el) el.innerHTML = tijdlijnKaart(); };
 
-// Optie B: bovenaan echt en nepgeld naast elkaar, dan wat op jou wacht, dan echt geld, dan de proef.
-function vergelijkTegels() {
-  const nepV = waarde(), nepR = nepV / 1000 - 1, nepB = benchWaarde() / 1000 - 1;
-  const nepLijn = (D.snapshots || []).map(x => Number(x.value)).concat(nepV);
-  let echt = `<a class="vt vt-echt" href="#advies"><span class="eyebrow">Echt geld</span><b>–</b><span class="vt-m">Koppel Bitvavo in Mijn advies</span></a>`;
-  if (echtAan()) {
-    const s = echtStand(), br = s.bench != null && s.inleg ? s.bench / s.inleg - 1 : null;
-    echt = `<a class="vt vt-echt" href="#echt"><span class="eyebrow">Echt geld</span><b>${eur(s.waarde, 0)}</b>${s.r != null ? `<span class="vt-r ${s.r >= 0 ? 'up' : 'dn'}">${s.r >= 0 ? '▲' : '▼'} ${pct(s.r)}</span>` : ''}<span class="vt-m">${br != null ? `niets doen: ${pct(br)}` : 'op Bitvavo'}</span>${spark(echtSnaps().map(x => Number(x.value)).concat(s.waarde), 140, 34)}</a>`;
-  }
-  return `<div class="vt-rij">${echt}<a class="vt" href="#parlement"><span class="eyebrow">Nepgeld · proef</span><b>${eur(nepV, 0)}</b><span class="vt-r ${nepR >= 0 ? 'up' : 'dn'}">${nepR >= 0 ? '▲' : '▼'} ${pct(nepR)}</span><span class="vt-m">laten liggen: ${pct(nepB)}</span>${spark(nepLijn, 140, 34)}</a></div>
-  <p class="vt-uitleg">Links je echte geld op Bitvavo, rechts de proef van het parlement met €1.000 nepgeld. Allebei tegen hun eigen maatstaf.</p>`;
-}
 function echtKortKaart() {
   const s = echtStand();
   return `${noodremBalk(s)}<div class="card oma"><div class="card-h"><h2>Verdeling</h2><a href="#echt" style="font-size:15px;font-weight:700">Mijn geld ›</a></div><div class="card-b">
-    <div class="ek-top"><span><b>${eur(s.waarde)}</b> totaal</span>${s.inleg ? `<span><b class="${s.waarde >= s.inleg ? 'up' : 'dn'}">${s.waarde >= s.inleg ? '+' : ''}${eur(s.waarde - s.inleg)}</b> op ${eur(s.inleg, 0)}</span>` : ''}${tovNiets(s)}</div>
+    <div class="ek-top"><span><b>${eur(s.waarde)}</b> totaal</span>${s.inleg ? `<span><b class="${s.waarde >= s.inleg ? 'up' : 'dn'}">${s.waarde >= s.inleg ? '+' : ''}${eur(s.waarde - s.inleg)}</b> op ${eur(s.inleg, 0)}</span>` : ''}</div>
     ${verdelingHtml(s, true)}</div></div>`;
 }
 // Proefcijfers van het nepgeld: AI-kosten, trades, gemiste kansen, voorspeller
@@ -580,7 +566,6 @@ function geldHeld() {
   return `${noodremBalk(s)}<a class="card held" href="#echt"><span class="eyebrow">Je geld op Bitvavo</span>
     <b class="held-getal">${eur(s.waarde, 0)}</b>
     ${w != null ? `<span class="held-r ${w >= 0 ? 'up' : 'dn'}">${w >= 0 ? '▲ +' : '▼ '}${eur(w, 0)} (${pct(s.r, 1)}) op je inleg van ${eur(s.inleg, 0)}</span>` : ''}
-    ${s.bench != null ? `<span class="held-m">Had je alles in Bitcoin gezet en niets gedaan: ${eur(s.bench, 0)}</span>` : ''}
     ${spark(echtSnaps().map(x => Number(x.value)).concat(s.waarde), 440, 56, (w ?? 0) >= 0)}
     <span class="held-link">Bekijk mijn geld ›</span></a>`;
 }
@@ -923,10 +908,10 @@ function renderPortefeuille() {
       <div class="card hero">
         <span class="eyebrow">Totale waarde · nepgeld</span>
         <div class="money"><span class="cur">€</span><span class="big">${heel}</span><span class="cents">,${cent}</span></div>
-        <div class="chips"><span class="chip ${r >= 0 ? 'up' : 'dn'}">${eur(v - 1000)} · ${pct(r)}</span><span class="chip">gewoon laten liggen: ${pct(b / 1000 - 1)}</span></div>
+        <div class="chips"><span class="chip ${r >= 0 ? 'up' : 'dn'}">${eur(v - 1000)} · ${pct(r)}</span></div>
         <div class="seg" style="margin-top:14px">${['1D', '1W', '1M', 'Alles'].map(k => `<button type="button" data-bereik="${k}" class="${k === bereik ? 'on' : ''}">${k}</button>`).join('')}</div>
-        <canvas id="pfChart" style="height:190px" aria-label="Portefeuille tegen gewoon laten liggen"></canvas>
-        <div class="legend" style="grid-template-columns:repeat(2,auto);justify-content:start;gap:8px 18px"><span><i style="background:#F25600"></i>Parlement</span><span><i style="background:#A3AAC2"></i>Gewoon laten liggen</span></div>
+        <canvas id="pfChart" style="height:190px" aria-label="Nepgeld door de tijd"></canvas>
+        
       </div>
       <div class="card"><div class="card-h"><h2>Verdeling</h2><span class="mut" style="font-size:12px">max 25% per asset</span></div>
         <div class="card-b"><div class="alloc">${delen.filter(d => d.val > 0).map(d => `<i style="width:${d.val / v * 100}%;background:${d.kleur}"></i>`).join('')}</div>
@@ -955,7 +940,6 @@ function tekenPf() {
   if (tabVan() === 'echt') { const pts = echtSnaps(), oud = A.snapshots; A.snapshots = pts.filter(x => new Date(x.t) >= grens); tekenEchtLijn(c, { labels: true, pad: 10 }); A.snapshots = oud; return; }
   const s = (D.snapshots || []).filter(x => new Date(x.t) >= grens);
   lijn(c, [
-    { data: s.map(x => Number(x.bench)), color: '#A3AAC2', dash: true, w: 1.6 },
     { data: s.map(x => Number(x.value)), color: '#F25600', w: 2.6, fill: 'rgba(242,86,0,.12)' },
   ], { labels: true, pad: 10 });
 }
