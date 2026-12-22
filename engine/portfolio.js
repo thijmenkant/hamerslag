@@ -1,6 +1,7 @@
 // Rekenwerk: indicatoren, de nep-portefeuille, kopen/verkopen en de benchmark.
 
 import { CONFIG, SYMS, vindAsset, beursOpen } from './config.js';
+import { planAan, planReden, planMaxKoop, afstandVoor, grensGeraakt, nepNoodrem, isSpaarpot } from './nepplan.js';
 
 // Kosten per trade: strenger dan in het echt, zodat winst in de test ook echte winst is.
 // Minimale ordergrootte: crypto €10, aandelen en ETF's €50 (vanwege de vaste kosten)
@@ -68,10 +69,11 @@ export function benchWaarde(staat, prijzen) {
 }
 
 // Mag deze trade überhaupt? Geeft reden terug als het niet mag.
-export function magHandelen(actie, asset, staat, prijzen, nu = new Date(), uitPot = false) {
+export function magHandelen(actie, asset, staat, prijzen, nu = new Date(), uitPot = false, vangnet = false) {
   const a = vindAsset(asset);
   if (!a) return 'onbekende asset';
   if (!(prijzen[asset] > 0)) return 'geen actuele koers';
+  if (planAan(staat) && !vangnet) { if (uitPot) return 'het plan kent geen dividendpot'; const r = planReden(actie, asset, staat, nu); if (r) return r; }   // dezelfde regels als je echte geld
   if (a.soort !== 'crypto' && !beursOpen(nu)) return 'de beurs is dicht';
   if (actie === 'VERKOOP' && !(staat.positions?.[asset]?.qty > 0)) return `geen ${asset} in bezit`;
   if (actie === 'DEKKEN' && !staat.shorts?.[asset]) return `geen short op ${asset} open`;
@@ -100,21 +102,24 @@ export function voerUit(voorstel, staat, prijzen, nu = new Date()) {
 }
 function voerUitIntern(voorstel, staat, prijzen, nu) {
   const { actie, asset } = voorstel;
-  const reden = magHandelen(actie, asset, staat, prijzen, nu, !!voorstel.uitPot);
+  const reden = magHandelen(actie, asset, staat, prijzen, nu, !!voorstel.uitPot, !!voorstel.vangnet);
   if (reden) return { ok: false, reden };
   const prijs = prijzen[asset], totaal = waarde(staat, prijzen);
   staat.positions = staat.positions || {};
   if (actie === 'KOOP') {
-    const ruimte = Math.max(0, totaal * CONFIG.maxPerAsset - posWaarde(staat, asset, prijzen));
+    const plan = planAan(staat), afstand = plan ? voorstel.afstand || afstandVoor(asset, voorstel.rank) : null;
+    const ruimte = plan ? planMaxKoop(asset, staat, prijzen, totaal, afstand) : Math.max(0, totaal * CONFIG.maxPerAsset - posWaarde(staat, asset, prijzen));
     const uitPot = !!voorstel.uitPot, beschikbaar = uitPot ? Number(staat.pot || 0) : staat.cash;
     const min = minTradeVoor(asset);
     // te klein voor de vaste kosten? Dan automatisch ophogen naar het minimum (als dat past)
     const gewenst = Math.max(voorstel.bedrag, min), opgehoogd = gewenst > voorstel.bedrag;
     const bedrag = Math.min(gewenst, beschikbaar, ruimte);
-    if (bedrag < min) return { ok: false, reden: ruimte < min ? `de 25%-regel laat geen €${min} meer toe voor ${asset}` : uitPot ? 'niet genoeg in de dividendpot' : `niet genoeg cash voor minimaal €${min}` };
+    if (bedrag < min) return { ok: false, reden: ruimte < min ? (plan ? `binnen het plan is er geen €${min} ruimte meer voor ${asset} (bedrag per kans, max 15% per munt, kansen max 30%)` : `de 25%-regel laat geen €${min} meer toe voor ${asset}`) : uitPot ? 'niet genoeg in de dividendpot' : `niet genoeg cash voor minimaal €${min}` };
     const fee = kostenEur(asset, bedrag), qty = (bedrag - fee) / prijs;
     const p = staat.positions[asset] || (staat.positions[asset] = { qty: 0, cost: 0, sinds: nu.toISOString() });
-    p.qty += qty; p.cost += bedrag; zetGrenzen(p, voorstel);
+    p.qty += qty; p.cost += bedrag;
+    if (plan) { p.afstand = afstand; p.hoogsteKoers = Math.max(p.hoogsteKoers ?? prijs, prijs); p.grens = Math.round(p.hoogsteKoers * (1 - afstand) * 1e4) / 1e4; p.stop = -afstand; p.doel = null; (staat.plan.aankopen ||= []).push({ asset, t: nu.toISOString() }); staat.plan.aankopen = staat.plan.aankopen.slice(-20); }
+    else zetGrenzen(p, voorstel);
     if (uitPot) staat.pot = round2(staat.pot - bedrag); else staat.cash = round2(staat.cash - bedrag);
     return { ok: true, actie, asset, bedrag: round2(bedrag), prijs, qty, fee: round2(fee), uitPot, opgehoogd };
   }
@@ -191,6 +196,17 @@ export function vangnetStand(p, waardeNu) {
 // Vangnetten: stop-loss, winstdoel en winst vastzetten, zonder debat. Voor gewone posities én shorts.
 export function vangnetten(staat, prijzen, nu = new Date()) {
   const uit = [];
+  if (planAan(staat)) {   // het plan: alleen de meeschuivende verkoopgrens van de kansen (de spaarpot heeft er geen)
+    nepNoodrem(staat, waarde(staat, prijzen));
+    for (const [asset, p] of Object.entries(staat.positions || {})) {
+      if (!(p.qty > 0) || isSpaarpot(staat, asset) || !(prijzen[asset] > 0)) continue;
+      const resultaat = p.cost > 0 ? p.qty * prijzen[asset] / p.cost - 1 : 0;
+      if (!grensGeraakt(p, prijzen[asset])) continue;
+      const r = voerUit({ actie: 'VERKOOP', asset, bedrag: Infinity, vangnet: true }, staat, prijzen, nu);
+      if (r.ok) uit.push({ ...r, reden: 'verkoopgrens', resultaat, soort: 'long' });
+    }
+    return uit;
+  }
   const check = (soort, asset, p, waardeNu) => {
     if (!(prijzen[asset] > 0) || !(p.cost > 0)) return;
     const v = vangnetStand(p, waardeNu);

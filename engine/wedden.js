@@ -34,6 +34,7 @@ export function inzetVoor(verschil, pot) {
 export async function wedRonde(db, { nu = new Date(), haal = haalMarkt, push = async () => {}, voorstellen = null } = {}) {
   const staat = await db.loadState();
   if (!staat) return { gedaan: false };
+  if (staat.plan?.versie) return { gedaan: false, reden: 'het nepgeld volgt het plan: geen weddenschappen' };
   const rondes = db.laatsteRondes ? await db.laatsteRondes().catch(() => []) : [];
   if (rondes.some(r => r.status === 'bezig' && (nu - new Date(r.started_at)) / 60000 < ZITTING.bezigMaxMin)) return { gedaan: false, reden: 'zitting bezig' };
 

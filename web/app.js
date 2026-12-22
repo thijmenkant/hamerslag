@@ -876,13 +876,17 @@ function extraOpbrengsten() {
 // ---------- PORTEFEUILLE ----------
 let bereik = '1W';
 // Automatisch verkopen: een balkje van stop (links) naar doel (rechts), met een stip waar hij nu staat
-function grensHtml(p, val) {
+// Het nepgeld volgt het plan (dezelfde regels als je echte geld)? Dan staat er D.state.plan.
+const nepPlan = () => D?.state?.plan?.versie ? D.state.plan : null;
+const nepStart = () => Number(D?.state?.start_value) || 1000;
+function grensHtml(p, val, s = null) {
+  if (nepPlan()) return s && nepPlan().spaarpot?.[s] ? '<span class="tag NIKS">spaarpot</span>' : p.grens ? `<span class="mut" style="font-size:13px;display:block">verkoopgrens ${prijs(p.grens)} (schuift mee omhoog)</span>` : '';
   const g = grensVan(p, val), res = p.cost > 0 ? val / p.cost - 1 : 0, pc = x => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(Math.round(x * 100))}%`;
   const plek = Math.max(0, Math.min(100, (res - g.stop) / (g.doel - g.stop) * 100));
   return `<span class="gb" title="Automatisch verkopen bij ${pc(g.stop)} of ${pc(g.doel)}"><em class="l">${g.vast ? '🔒 ' : ''}${pc(g.stop)}</em><span class="gb-b"><span class="gb-p" style="left:${plek}%"></span></span><em class="r">${pc(g.doel)}</em></span>`;
 }
 function renderPortefeuille() {
-  const v = waarde(), b = benchWaarde(), r = v / 1000 - 1;
+  const v = waarde(), b = benchWaarde(), r = v / nepStart() - 1;
   const [heel, cent] = nf(v).split(',');
   const pos = Object.entries(D.state?.positions || {}).filter(([, p]) => p.qty > 0).map(([s, p]) => ({ s, p, val: p.qty * (prijzen[s] || 0) })).sort((a, b) => b.val - a.val);
   const kleuren = ['#F25600', '#0891B2', '#059669', '#64748B', '#E11D48', '#D97706', '#0369A1'];
@@ -911,23 +915,23 @@ function renderPortefeuille() {
       <div class="card hero">
         <span class="eyebrow">Totale waarde · nepgeld</span>
         <div class="money"><span class="cur">€</span><span class="big">${heel}</span><span class="cents">,${cent}</span></div>
-        <div class="chips"><span class="chip ${r >= 0 ? 'up' : 'dn'}">${eur(v - 1000)} · ${pct(r)}</span></div>
+        <div class="chips"><span class="chip ${r >= 0 ? 'up' : 'dn'}">${eur(v - nepStart())} · ${pct(r)}</span>${nepPlan() ? `<span class="chip">zelfde regels als je echte geld</span>` : ''}</div>
         <div class="seg" style="margin-top:14px">${['1D', '1W', '1M', 'Alles'].map(k => `<button type="button" data-bereik="${k}" class="${k === bereik ? 'on' : ''}">${k}</button>`).join('')}</div>
         <canvas id="pfChart" style="height:190px" aria-label="Nepgeld door de tijd"></canvas>
         
       </div>
-      <div class="card"><div class="card-h"><h2>Verdeling</h2><span class="mut" style="font-size:12px">max 25% per asset</span></div>
+      <div class="card"><div class="card-h"><h2>Verdeling</h2><span class="mut" style="font-size:12px">${nepPlan() ? 'spaarpot 70% · kansen max 30%' : 'max 25% per asset'}</span></div>
         <div class="card-b"><div class="alloc">${delen.filter(d => d.val > 0).map(d => `<i style="width:${d.val / v * 100}%;background:${d.kleur}"></i>`).join('')}</div>
         <div class="legend">${delen.map(d => `<span><i style="background:${d.kleur}"></i>${esc(d.naam)}<b>${Math.round(d.val / v * 100)}%</b></span>`).join('')}</div></div></div>
     </div>
     <div class="col">
       <div class="card"><div class="card-h"><h2>Posities</h2></div>
-        ${pos.map(({ s, p, val }) => { const [bg, fg] = kleurVan(s); const res = val / p.cost - 1; return `<div class="row"><div class="coin" style="background:${bg};color:${fg}">${esc(s)}</div><div class="nm"><b>${esc(D.market.find(m => m.symbol === s)?.name || s)}</b><span>${nf(p.qty, p.qty < 1 ? 5 : 3)} stuks · ingelegd ${eur(p.cost)}</span>${grensHtml(p, val)}</div><div class="px"><b>${eur(val)}</b><span class="${res >= 0 ? 'up' : 'dn'}">${pct(res, 1)}</span></div></div>`; }).join('')}
-        ${shorts.map(({ s, p, val }) => { const [bg, fg] = kleurVan(s); const res = val / p.cost - 1; return `<div class="row"><div class="coin" style="background:${bg};color:${fg}">${esc(s)}</div><div class="nm"><b>${esc(D.market.find(m => m.symbol === s)?.name || s)} <span class="tag SHORT">↘ op daling</span></b><span>ingezet bij ${prijs(p.instap)} · nu ${prijs(prijzen[s])}</span>${grensHtml(p, val)}</div><div class="px"><b>${eur(val)}</b><span class="${res >= 0 ? 'up' : 'dn'}">${pct(res, 1)}</span></div></div>`; }).join('')}
+        ${pos.map(({ s, p, val }) => { const [bg, fg] = kleurVan(s); const res = val / p.cost - 1; return `<div class="row"><div class="coin" style="background:${bg};color:${fg}">${esc(s)}</div><div class="nm"><b>${esc(D.market.find(m => m.symbol === s)?.name || s)}</b><span>${nf(p.qty, p.qty < 1 ? 5 : 3)} stuks · ingelegd ${eur(p.cost)}</span>${grensHtml(p, val, s)}</div><div class="px"><b>${eur(val)}</b><span class="${res >= 0 ? 'up' : 'dn'}">${pct(res, 1)}</span></div></div>`; }).join('')}
+        ${shorts.map(({ s, p, val }) => { const [bg, fg] = kleurVan(s); const res = val / p.cost - 1; return `<div class="row"><div class="coin" style="background:${bg};color:${fg}">${esc(s)}</div><div class="nm"><b>${esc(D.market.find(m => m.symbol === s)?.name || s)} <span class="tag SHORT">↘ op daling</span></b><span>ingezet bij ${prijs(p.instap)} · nu ${prijs(prijzen[s])}</span>${grensHtml(p, val, s)}</div><div class="px"><b>${eur(val)}</b><span class="${res >= 0 ? 'up' : 'dn'}">${pct(res, 1)}</span></div></div>`; }).join('')}
         ${!pos.length && !shorts.length ? '<div class="card-b mut">Nog geen posities: alles staat in cash.</div>' : ''}
       </div>
       ${wedKaart()}
-      ${extraOpbrengsten()}
+      ${nepPlan() ? '' : extraOpbrengsten()}
       <div class="card"><div class="card-h"><h2>Trades met nepgeld</h2></div>
         ${(D.trades || []).slice(0, 12).map(t => `<div class="row"><span class="tag ${esc(t.actie)}">${esc(t.actie)}</span><div class="nm"><b>${eur(Number(t.bedrag))} ${esc(t.asset)}</b><span>${dag(t.t)} · tegen ${prijs(t.prijs)}</span></div><span class="mono" style="font-size:13px">${t.votes_for == null ? 'auto' : `${t.votes_for}/10`}</span></div>`).join('') || '<div class="card-b mut">Nog geen trades.</div>'}
       </div>
@@ -941,7 +945,8 @@ function tekenPf() {
   const uren = { '1D': 24, '1W': 168, '1M': 720, Alles: 1e9 }[bereik];
   const grens = Date.now() - uren * 3600000;
   if (tabVan() === 'echt') { const pts = echtSnaps(), oud = A.snapshots; A.snapshots = pts.filter(x => new Date(x.t) >= grens); tekenEchtLijn(c, { labels: true, pad: 10 }); A.snapshots = oud; return; }
-  const s = (D.snapshots || []).filter(x => new Date(x.t) >= grens);
+  const sinds = nepPlan() && D.state?.started_at ? new Date(D.state.started_at) : null;   // na de herstart: alleen de nieuwe proef
+  const s = (D.snapshots || []).filter(x => new Date(x.t) >= grens && (!sinds || new Date(x.t) >= sinds));
   lijn(c, [
     { data: s.map(x => Number(x.value)), color: '#F25600', w: 2.6, fill: 'rgba(242,86,0,.12)' },
   ], { labels: true, pad: 10 });

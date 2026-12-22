@@ -244,6 +244,9 @@ Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat z
 3. Voor de knop: zet in de app bij Mijn profiel **Uitvoeren** aan en kies je grenzen.
 4. Wil je dat het parlement je echte geld belegt: zet ook **Het parlement belegt mijn echte geld** aan en vul bij inzet je bedrag in (bijvoorbeeld €3.000).
 
+### Nepgeld: de proef met dezelfde regels
+Sinds 23 december 2026 volgt het nepgeld precies het plan van je echte geld (`engine/nepplan.js`): het startte opnieuw met je echte inleg, de spaarpot (70%) werd meteen gekocht en het parlement handelt alleen in de kansen (hoogstens 30%), met dezelfde verkoopgrens, hetzelfde bedrag per kans en dezelfde grenzen. Alleen crypto: geen short, geen aandelen, geen weddenschappen, geen dividendpot. De oude stand staat in `state.data.vorige`. Nog een keer opnieuw beginnen: verander `NEP_HERSTART` in `engine/nepplan.js`.
+
 ### Hamerslag beheert je echte geld (plan)
 Staat **Uitvoeren** aan, dan beheert Hamerslag je geld op Bitvavo volgens het plan. Elke order komt eerst als voorstel bij jou (melding + knop); pas na jouw tik koopt of verkoopt Hamerslag. De sleutel heeft alleen **Inzien** en **Handelen**, nooit **Opnemen**.
 

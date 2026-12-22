@@ -7,7 +7,7 @@
 //
 // Nakijken (gratis, elke zitting): de koers na 7 en na 30 dagen, en voor kopen ook of eerst het doel of eerst de
 // verkoopgrens geraakt werd. 'goed' betekent: achteraf de goede keuze (ook voor overslaan of afwijzen).
-import { CONFIG } from './config.js';
+import { CONFIG, ECHT } from './config.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const r2 = v => Math.round(v * 100) / 100;
@@ -72,7 +72,7 @@ export function besluitVanOpdracht(o, nu = new Date()) {
   const soort = /instap|spaarpot|plan/i.test(o.bron || '') || o.soort === 'kern' ? 'spaarpot' : /nieuws/i.test(o.bron || '') ? 'nieuws' : o.soort === 'advies' ? 'advies' : 'zitting';
   const redenen = [];
   if (o.reden) redenen.push(o.reden);
-  if (soort === 'spaarpot') redenen.push('Volgens je plan: de spaarpot is 50% van je geld, voor maanden tot jaren.');
+  if (soort === 'spaarpot') redenen.push(`Volgens je plan: de spaarpot is ${Math.round(ECHT.spaarpot * 100)}% van je geld, voor maanden tot jaren.`);
   if (soort === 'nieuws') redenen.push('Bij zulk nieuws verkopen we liever meteen dan te wachten op de verkoopgrens.');
   return {
     t: nu.toISOString(), soort, round_id: o.round_id ?? null, opdracht_id: o.id ?? null, asset: o.asset, actie: o.kant === 'koop' ? 'KOOP' : 'VERKOOP',

@@ -8,6 +8,10 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const pct = x => `${Math.abs(x * 100).toFixed(0)}%`;
 
 export function vangnetTekst(v) {
+  if (v.reden === 'verkoopgrens') {   // het plan (nepgeld met dezelfde regels als je echte geld)
+    const r = `${v.resultaat >= 0 ? '+' : '−'}${pct(v.resultaat)}`;
+    return { titel: `Nepgeld: ${v.asset} verkocht via de verkoopgrens`, tekst: `De koers zakte tot de verkoopgrens. Het parlement verkocht ${v.asset} met nepgeld (${r}).`, systeem: `Verkoopgrens geraakt: ${v.asset} automatisch verkocht voor €${v.bedrag} (${r}).` };
+  }
   const kort = v.soort === 'short';
   const wat = kort ? `short op ${v.asset} automatisch gedekt` : `${v.asset} automatisch verkocht`;
   const titel = { 'stop-loss': kort ? `Short op ${v.asset} gestopt met verlies` : `${v.asset} verkocht met verlies`,
