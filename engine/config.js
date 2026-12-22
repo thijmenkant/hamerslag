@@ -133,19 +133,19 @@ export const ADVIES = {
 };
 
 // Echt geld: Hamerslag beheert je Bitvavo-geld volgens het plan. Elke order blijft een knop voor jou: niets zonder jouw tik.
-//   Spaarpot (kern)  50%: Bitcoin minstens de helft, daarnaast hooguit 3 andere munten (top 10, ≥ 4 jaar oud,
+//   Spaarpot (kern)  70%: Bitcoin minstens de helft, daarnaast hooguit 3 andere munten (top 10, ≥ 4 jaar oud,
 //                    goed verhandelbaar op Bitvavo, geen stablecoins). Opbouwen met het instapplan, 1× per maand controle.
-//   Kansen           hooguit 40%: vrije keuze uit de top 100 (≥ €1 miljoen handel per dag op Bitvavo), elk met een
+//   Kansen           hooguit 30%: vrije keuze uit de top 100 (≥ €1 miljoen handel per dag op Bitvavo), elk met een
 //                    meeschuivende verkoopgrens. Hoogstens 15% per munt, 5 munten tegelijk, 3 aankopen per week.
-//   Euro             altijd minstens 10%. Alleen een 'ultieme kans' mag daar de helft van gebruiken (zie ultiem).
+//   Euro             geen vaste buffer (jouw keuze, dec 2026): wat niet in spaarpot of kansen zit, staat in euro.
 export const ECHT = {
-  spaarpot: 0.50,                        // deel van je totaal
+  spaarpot: 0.70,                        // deel van je totaal
   spaarpotBtcMin: 0.50,                  // Bitcoin is minstens de helft van de spaarpot
   spaarpotMaxAnder: 3,                   // daarnaast hooguit 3 andere munten
   spaarpotTop: 10,                       // alleen munten uit de top 10 op marktwaarde
   spaarpotMinJaren: 4,                   // die minstens 4 jaar bestaan
   spaarpotMinAndere: 0.10,               // een andere munt krijgt minstens 10% van de spaarpot (anders te klein om te kopen)
-  actiefDeel: 0.40,                      // kansen: hoogstens 40% van je totaal
+  actiefDeel: 0.30,                      // kansen: hoogstens 30% van je totaal
   maxPerKans: 0.15,                      // hoogstens 15% van je totaal in één kans-munt
   maxActieveMunten: 5,
   maxAankopenPerWeek: 3,
@@ -156,8 +156,8 @@ export const ECHT = {
   grensStap: 0.01,                       // de grens schuift pas mee als hij minstens 1% omhoog kan (scheelt verzoeken)
   maxVerliesPerKans: 0.015,              // bedrag per kans: bij de verkoopgrens verlies je hooguit 1,5% van je totaal
   verkoopRustDagen: 7,                   // de eerste 7 dagen geen verkoopvoorstel op eigen idee (wel bij ernstig nieuws)
-  buffer: 0.10,                          // altijd minstens 10% in euro
-  ultiem: { buffer: 0.05, minStemmen: 8, signalen: 4, perDagen: 30 },   // ultieme kans: mag de buffer tot 5% gebruiken
+  buffer: 0,                             // geen vaste euro-buffer (70/30/0)
+  ultiem: { buffer: 0, minStemmen: 8, signalen: 4, perDagen: 30 },      // ultieme kans: zonder buffer heeft dit geen effect
   minTrade: 50,                          // kleinere trades kosten naar verhouding te veel: overslaan
   minSignalen: 2,                        // van de 4: trend, RSI, nieuws, angstmeter
   extraStemBoven: 200,                   // meer dan €200 of een munt buiten de top 10: 7 stemmen nodig

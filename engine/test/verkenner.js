@@ -113,8 +113,10 @@ const zitting = (db, llm, dag, extra = {}) => ronde({ db, bronnen: bronnen(extra
   assert.ok(pos.stop < 0 && pos.doel >= 2 * Math.abs(pos.stop) - 1e-9, 'stop en doel van de verkenner op de positie');
   // echt geld: SOL is top 10, dus verkoopgrens 10%: bij de grens hooguit 1,5% van €3.000 verlies = €450 (= ook max 15% per munt)
   const o = db.data.opdrachten[0];
-  assert.deepEqual([o.asset, o.kant, o.bedrag, o.bron, o.stop, o.doel], ['SOL', 'koop', 450, 'Trendregel (0/5 tegen)', 90, null]);
-  assert.ok(meldingen.some(m => /Gekocht: SOL voor €100 · wil je dit ook\?/.test(m.titel) && /koop €450 SOL/.test(m.tekst)));
+  // …maar de kansen zijn hoogstens 30% (€900) en er zit al €600 in kansen: dus €300
+  assert.deepEqual([o.asset, o.kant, o.bedrag, o.bron, o.stop, o.doel], ['SOL', 'koop', 300, 'Trendregel (0/5 tegen)', 90, null]);
+  assert.match(o.reden, /hoogstens 30% \(€900\)/);
+  assert.ok(meldingen.some(m => /Gekocht: SOL voor €100 · wil je dit ook\?/.test(m.titel) && /koop €300 SOL/.test(m.tekst)));
   // kosten per onderdeel
   const k = db.data.state.kosten.onderdelen;
   assert.ok(k.debat > 0 && k.stemmen > 0 && !k.verkenner, 'geen nieuws: de verkenner kostte niets');

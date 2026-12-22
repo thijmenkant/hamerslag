@@ -1,6 +1,6 @@
 // Hamerslag leert van zichzelf (hoofdstuk 7). Alles rekenwerk; hooguit één korte zin per week met Haiku.
 //
-// Wat hij zelf mag bijstellen (en verder NIETS: jouw tik, de noodrem, bedragen en percentages, 10% euro, het budget,
+// Wat hij zelf mag bijstellen (en verder NIETS: jouw tik, de noodrem, bedragen en percentages, de verdeling, het budget,
 // de verkoopgrenzen blijven vast):
 //   1. stemgewicht per helper: wie vaker gelijk had, telt iets zwaarder mee bij de stemming
 //   2. kans-bijstelling: zegt de verkenner vaak 60% maar gaat het maar 52% goed, dan schaalt hij zijn kansen bij

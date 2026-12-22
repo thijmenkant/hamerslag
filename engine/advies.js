@@ -10,7 +10,7 @@
 //      of het parlement doet een trade met een grote meerderheid → melding (en zo nodig een advies)
 
 import { boekVers, grenzen as kostenGrenzen, maandCode, meter as kostenMeter } from './kosten.js';
-import { ADVIES, CONFIG, beursOpen, vindAsset } from './config.js';
+import { ADVIES, CONFIG, ECHT, beursOpen, vindAsset } from './config.js';
 import { assetsUitVraag } from './vraag.js';
 import { fetchBitvavo } from './sources.js';
 import { heeftBitvavo, bitvavoSaldo, bitvavoGeschiedenis, kostprijzen, nettoInleg } from './bitvavo.js';
@@ -111,8 +111,8 @@ VRAAG VAN DE BELEGGER: "${vraag}"
 
 REGELS:
 - Gebruik alleen de gegevens hierboven. Verzin geen koersen, cijfers of nieuws. Weet je iets niet, zeg dat.
-- Pas het advies aan het profiel aan. Hoogstens 50% in Bitcoin en 10% in elke andere munt (ook Ethereum) of elk los aandeel; brede ETF's mogen meer. Laat altijd 10% in euro staan. Raad nooit lenen, hefboom of short gaan aan.${uitvoeren?.plan ? `
-- HET PLAN van de belegger op Bitvavo: een kern van alleen Bitcoin (50%) die vanzelf wordt opgebouwd en 1× per maand bijgesteld, een actief deel (hoogstens 30%) waarin het parlement handelt, en minstens 10% euro-buffer. Houd je advies binnen dat plan; stel je iets anders voor, zeg dan waarom.` : ''}
+- Pas het advies aan het profiel aan. Volg de verdeling van het plan hieronder; buiten de spaarpot hoogstens ${ECHT.maxPerKans * 100}% in één munt of los aandeel; brede ETF's mogen meer. Raad nooit lenen, hefboom of short gaan aan.${uitvoeren?.plan ? `
+- HET PLAN van de belegger op Bitvavo: een spaarpot van ${ECHT.spaarpot * 100}% (Bitcoin minstens de helft, plus hooguit 3 andere grote munten) die in stapjes wordt opgebouwd en 1× per maand bijgesteld, en kansen (hoogstens ${ECHT.actiefDeel * 100}%) waarin het parlement handelt, elk met een verkoopgrens.${ECHT.buffer > 0 ? ` Minstens ${ECHT.buffer * 100}% blijft in euro.` : ''} Houd je advies binnen dat plan; stel je iets anders voor, zeg dan waarom.` : ''}
 - 'WACHTEN' of 'NIET DOEN' is vaak het beste advies. Zeg dat gerust.
 - Grote bedragen: liever in 2 à 3 delen instappen dan alles tegelijk.
 - 'bedrag' is wat de belegger NU doet: precies één order. Bij gespreid instappen zet je alleen het eerste deel in 'bedrag' en beschrijf je het vervolg in 'hoe'.${uitvoeren ? `

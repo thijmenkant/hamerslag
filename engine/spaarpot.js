@@ -128,7 +128,9 @@ export async function instapCheck({ db, push, bezit, profiel, prijzen = {}, nu =
   // a. Nieuw geld gezien (of de allereerste keer)? Dan een (nieuw) plan voor alles wat de spaarpot nog tekort komt.
   const eerste = ip.inlegGezien == null;
   const erbij = eerste ? null : r2(inleg - ip.inlegGezien);
-  if (eerste || erbij >= ECHT.minTrade) {
+  const herzien = !eerste && ip.planDeel !== ECHT.spaarpot;   // de verdeling van het plan is veranderd (bijv. 50% → 70%)
+  ip.planDeel = ECHT.spaarpot;
+  if (eerste || erbij >= ECHT.minTrade || herzien) {
     const tekort = spaarpotTekort(stand);
     const stappen = maakStappen(tekort, nu);
     ip.inlegGezien = inleg;
@@ -136,7 +138,7 @@ export async function instapCheck({ db, push, bezit, profiel, prijzen = {}, nu =
       ip.plan = { t: nu.toISOString(), totaal: tekort, storting: erbij, stappen };
       const tekst = `${stappen.length} stapje${stappen.length === 1 ? '' : 's'} van ± ${eur(stappen[0].bedrag)} over ± ${ECHT.instap.dagen} dagen`;
       log(`instapplan: ${eur(tekort)} naar de spaarpot in ${tekst}`);
-      await push?.({ titel: erbij ? `Storting gezien: ${eur(erbij)}` : 'Instapplan gemaakt', tekst: `${eur(tekort)} gaat naar je spaarpot in ${tekst}. Elk stapje vraag ik eerst aan jou.`, url: './#home', prio: 3, db });
+      await push?.({ titel: herzien && !(erbij >= ECHT.minTrade) ? `Nieuw plan: spaarpot ${Math.round(ECHT.spaarpot * 100)}%` : erbij ? `Storting gezien: ${eur(erbij)}` : 'Instapplan gemaakt', tekst: `${eur(tekort)} gaat naar je spaarpot in ${tekst}. Elk stapje vraag ik eerst aan jou.`, url: './#home', prio: 3, db });
     }
   } else if (inleg < ip.inlegGezien) ip.inlegGezien = inleg;   // geld opgenomen: alleen bijhouden
 

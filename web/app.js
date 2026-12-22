@@ -305,8 +305,11 @@ async function verversMeldingen() {
 // en stuurt aangenomen voorstellen als 'wil je dit ook?' naar jou als dat in je profiel aan staat.
 const echtAan = () => !!A?.bezit?.bitvavo?.ok;
 const tabVan = () => (location.hash || '#home').slice(1);
-// De spaarpot (50%): de munten die Hamerslag 1× per maand kiest (zonder keuze: alleen Bitcoin). Doel = deel van je totaal.
-const spaarpot = () => { const m = A?.bezit?.spaarpot?.munten || { BTC: 1 }; return Object.fromEntries(Object.entries(m).map(([s, w]) => [s, 0.5 * w])); };
+// Het plan (de motor zet het in mijn_bezit; dit is de terugval): spaarpot 70%, kansen hoogstens 30%, geen vaste euro-buffer
+const plan = () => ({ spaarpot: 0.70, kansen: 0.30, euro: 0, ...(A?.bezit?.plan || {}) });
+// De spaarpot: de munten die Hamerslag 1× per maand kiest (zonder keuze: alleen Bitcoin). Doel = deel van je totaal.
+const spaarpot = () => { const m = A?.bezit?.spaarpot?.munten || { BTC: 1 }; return Object.fromEntries(Object.entries(m).map(([s, w]) => [s, plan().spaarpot * w])); };
+const pp = v => `${Math.round(v * 100)}%`;
 function echtStand() {
   const b = A.bezit, pos = (b.posities || []).filter(p => p.waar === 'Bitvavo').sort((x, y) => (y.waarde || 0) - (x.waarde || 0));
   const eurVrij = Number(b.bitvavo?.eur || 0), waarde = eurVrij + pos.reduce((a, p) => a + (p.waarde || 0), 0);
@@ -331,9 +334,9 @@ function echtDelen(s) {
   const sp = spaarpot();
   const som = f => s.pos.filter(p => f(p.sym)).reduce((a, p) => a + (p.waarde || 0), 0);
   return [
-    { naam: 'Spaarpot', sub: Object.keys(sp).join(' · '), val: som(x => x in sp), doel: 0.50, kleur: '#F25600', tekst: 'doel 50%', kern: true },
-    { naam: 'Kansen', sub: 'met verkoopgrens', val: som(x => !(x in sp)), doel: 0.40, kleur: '#059669', tekst: 'max 40%' },
-    { naam: 'Euro', sub: 'buffer', val: s.eurVrij, doel: 0.10, kleur: '#94A3B8', tekst: 'min 10%' },
+    { naam: 'Spaarpot', sub: Object.keys(sp).join(' · '), val: som(x => x in sp), doel: plan().spaarpot, kleur: '#F25600', tekst: `doel ${pp(plan().spaarpot)}`, kern: true },
+    { naam: 'Kansen', sub: 'met verkoopgrens', val: som(x => !(x in sp)), doel: plan().kansen, kleur: '#059669', tekst: `max ${pp(plan().kansen)}` },
+    { naam: 'Euro', sub: plan().euro > 0 ? 'buffer' : 'nog niet belegd', val: s.eurVrij, doel: plan().euro, kleur: '#94A3B8', tekst: plan().euro > 0 ? `min ${pp(plan().euro)}` : 'geen buffer' },
   ];
 }
 const verdelingHtml = (s, kort = false) => { const tot = s.waarde || 1; return echtDelen(s).map(d => { const a = d.val / tot; const af = d.kern ? Math.abs(a - d.doel) >= 0.05 : d.naam === 'Euro' ? a < d.doel : a > d.doel; return `<div class="ev-rij"><div class="ev-kop"><b>${d.naam}${kort ? '' : ` <em>${d.sub}</em>`}</b><span>${kort ? '' : `${eur(d.val, 0)} · `}<b class="${af ? 'dn' : ''}">${Math.round(a * 100)}%</b> <em>${d.tekst}</em></span></div><div class="ev-bar"><i style="width:${Math.min(100, a * 100)}%;background:${d.kleur}"></i><u style="left:${d.doel * 100}%"></u></div></div>`; }).join(''); };
@@ -360,9 +363,9 @@ function renderEchtPortefeuille() {
         <div class="card-b oma">${verdelingHtml(s)}
         <p class="mut adv-klein" style="margin:10px 0 0">De spaarpot wordt één keer per maand bijgesteld als een munt 5 procentpunt of meer afwijkt. Ook dat komt eerst bij jou langs.</p></div></div>
       <div class="card"><div class="card-h"><h2>Het plan</h2></div><div class="card-b adv-uitleg"><ul>
-        <li><b>Spaarpot</b> (50%): ${esc(Object.keys(spaarpot()).map(s => `${s} ${Math.round(spaarpot()[s] * 100)}%`).join(', '))}. Bitcoin is altijd minstens de helft. Voor maanden tot jaren, nooit vanzelf verkopen.${A.bezit?.spaarpot?.waarom ? ` <i>${esc(A.bezit.spaarpot.waarom)}</i>` : ''}</li>
+        <li><b>Spaarpot</b> (${pp(plan().spaarpot)}): ${esc(Object.keys(spaarpot()).map(s => `${s} ${Math.round(spaarpot()[s] * 100)}%`).join(', '))}. Bitcoin is altijd minstens de helft. Voor maanden tot jaren, nooit vanzelf verkopen.${A.bezit?.spaarpot?.waarom ? ` <i>${esc(A.bezit.spaarpot.waarom)}</i>` : ''}</li>
         <li><b>Instapplan</b>: nieuw geld gaat in 3 à 4 stapjes over ± 3 weken naar de spaarpot. Elk stapje vraagt Hamerslag eerst aan jou.</li>
-        <li><b>Kansen</b> (max 40%): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Max 15% per munt, max 5 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50.</li>
+        <li><b>Kansen</b> (max ${pp(plan().kansen)}): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Max 15% per munt, max 5 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50.</li>
         <li><b>Verkoopgrens</b> bij elke kans: verkoopt vanzelf als hij 10% (top 10) of 15% onder zijn hoogste koers zakt. Stijgt hij, dan schuift die grens mee. Het bedrag is zo gekozen dat je dan hooguit 1,5% van je geld verliest.</li>
         <li><b>Noodrem</b> bij −25% op je inleg: niets meer kopen tot boven −20%.</li>
         <li>Elke order pas na <b>jouw tik</b>. Zondag krijg je een weekoverzicht.</li></ul></div></div>

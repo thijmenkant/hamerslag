@@ -233,7 +233,7 @@ Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat z
 1. Advies "Bijkopen €150 ETH" → in het advies staat een voorstel met **Uitvoeren** / **Afwijzen** (3 uur geldig). Het bedrag is al binnen je grenzen gezet.
 2. Jij drukt op Uitvoeren (en bevestigt). De app kan alleen dat: akkoord of afgewezen. Bedrag en munt kan de app niet veranderen (de database staat het niet toe).
 3. Bij de volgende check (± 5 à 15 minuten, GitHub is soms later) controleert de motor alles opnieuw en plaatst een market-order. Je krijgt een melding: "Gekocht: 0,05 ETH voor €150".
-- **Grenzen:** max per order (standaard €500) en per week (standaard €1.000), allebei aan te passen in je profiel; Bitcoin max 50% en elke andere munt (ook Ethereum) max 10% van je geld op Bitvavo, en altijd 10% euro achter de hand; niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog; vervalt als de order niet binnen 90 minuten na je akkoord geplaatst kon worden. Te weinig vrij geld → kleiner bedrag of geen order.
+- **Grenzen:** max per order (standaard €500) en per week (standaard €1.000), allebei aan te passen in je profiel; de verdeling van het plan hieronder (spaarpot 70%, kansen hoogstens 30%, max 15% per kans-munt); niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog; vervalt als de order niet binnen 90 minuten na je akkoord geplaatst kon worden. Te weinig vrij geld → kleiner bedrag of geen order.
 - **Nooit dubbel:** elke order krijgt een vast nummer en wordt nooit automatisch opnieuw geprobeerd. Kwam er geen antwoord van Bitvavo, dan krijg je een melding om in de Bitvavo-app te kijken.
 - **Noodstop:** zet Uitvoeren uit in je profiel. Alles wat nog openstaat vervalt meteen bij de volgende check.
 - **Sleutel:** "Inzien" + "Handelen". **Nooit "Opnemen"**: dan kan er nooit geld of crypto van je account af, ook niet als de sleutel uitlekt.
@@ -249,9 +249,9 @@ Staat **Uitvoeren** aan, dan beheert Hamerslag je geld op Bitvavo volgens het pl
 
 | Deel | Wat | Regel |
 |---|---|---|
-| **Spaarpot** | 50% | Bitcoin minstens de helft, daarnaast hooguit 3 andere munten (top 10, minstens 4 jaar oud, ≥ €1 miljoen handel per dag op Bitvavo, geen stablecoins). Hamerslag kiest ze 1× per maand en legt uit waarom. Nieuw geld gaat er in 3 à 4 stapjes over ± 3 weken in (instapplan). 1× per maand bijstellen als een munt 5 procentpunt of meer afwijkt. Nooit vanzelf verkopen. |
-| **Kansen** | max 40% | Het parlement oefent met nepgeld; een aangenomen besluit wordt "wil je dit ook?". Top 100, ≥ €1 miljoen handel per dag op Bitvavo, max 15% per munt, max 5 munten, max 3 aankopen per week, 48 uur rust per munt. |
-| **Euro** | min 10% | Alleen een **ultieme kans** (alle 4 signalen, 8 van 10 stemmen, top 10-munt, hooguit 1× per 30 dagen) mag de helft daarvan gebruiken. |
+| **Spaarpot** | 70% | Bitcoin minstens de helft, daarnaast hooguit 3 andere munten (top 10, minstens 4 jaar oud, ≥ €1 miljoen handel per dag op Bitvavo, geen stablecoins). Hamerslag kiest ze 1× per maand en legt uit waarom. Nieuw geld gaat er in 3 à 4 stapjes over ± 3 weken in (instapplan). 1× per maand bijstellen als een munt 5 procentpunt of meer afwijkt. Nooit vanzelf verkopen. |
+| **Kansen** | max 30% | Het parlement oefent met nepgeld; een aangenomen besluit wordt "wil je dit ook?". Top 100, ≥ €1 miljoen handel per dag op Bitvavo, max 15% per munt, max 5 munten, max 3 aankopen per week, 48 uur rust per munt. |
+| **Euro** | geen vaste buffer | Wat niet in de spaarpot of in kansen zit, staat in euro en mag gebruikt worden (gekozen in december 2026: 70/30/0). |
 
 - **Verkoopgrens** bij elke kans: 10% (top 10) of 15% onder de hoogste koers sinds aankoop. Hij staat als echte stop-loss-order op Bitvavo (hoort bij jouw ja op de aankoop) en de 5-minutencontrole schuift hem alleen omhoog, nooit omlaag. Geen vast winstdoel.
 - **Bedrag per kans:** zo dat je bij de verkoopgrens hooguit 1,5% van je totaal verliest (bij €3.000: €450 voor een top 10-munt, €300 voor een kleinere). Onder €50: overslaan.

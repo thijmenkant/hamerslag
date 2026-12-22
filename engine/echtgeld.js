@@ -84,7 +84,7 @@ ${stand.noodrem ? `\nNOODREM STAAT AAN: de portefeuille staat meer dan ${Math.ro
 HET PLAN EN DE REGELS (echt geld${profiel.risico ? `; profiel van de eigenaar: ${profiel.risico}` : ''}):
 - Alleen KOOP of VERKOOP van crypto uit de top ${ECHT.kansTop} die op Bitvavo staat met minstens €1 miljoen handel per dag. Geen SHORT, geen DEKKEN, geen aandelen of ETF's, geen dividendpot. De spaarpot-munten (${Object.keys(spaarpotVerdeling()).join(', ')}) niet: die volgen het plan.
 - Elke kans krijgt een meeschuivende verkoopgrens: ${ECHT.verkoopgrens.top10 * 100}% onder de hoogste koers sinds aankoop (top 10-munt) of ${ECHT.verkoopgrens.anders * 100}% (kleinere munt). Geen vast winstdoel. Het bedrag volgt daaruit (bij de grens hooguit ${ECHT.maxVerliesPerKans * 100}% verlies op het totaal): nu ± ${eur(kansBedrag(stand.basis, ECHT.verkoopgrens.top10))} voor een top 10-munt, ± ${eur(kansBedrag(stand.basis, ECHT.verkoopgrens.anders))} voor een kleinere. Onder €${ECHT.minTrade}: overslaan.
-- Hoogstens ${ECHT.maxPerKans * 100}% van het totaal in één munt, hoogstens ${ECHT.maxActieveMunten} munten tegelijk, hoogstens ${ECHT.maxAankopenPerWeek} aankopen per week (nu ${week.length}), dezelfde munt niet binnen ${ECHT.afkoelUren} uur opnieuw, altijd ${ECHT.buffer * 100}% in euro.
+- Hoogstens ${ECHT.maxPerKans * 100}% van het totaal in één munt, hoogstens ${ECHT.maxActieveMunten} munten tegelijk, hoogstens ${ECHT.maxAankopenPerWeek} aankopen per week (nu ${week.length}), dezelfde munt niet binnen ${ECHT.afkoelUren} uur opnieuw${ECHT.buffer > 0 ? `, altijd ${ECHT.buffer * 100}% in euro` : ''}.
 - VERKOOP van een kans: niet in de eerste ${ECHT.verkoopRustDagen} dagen na de aankoop (de verkoopgrens beschermt al), behalve bij ernstig nieuws (hack, delisting, rechtszaak).
 - Een voorstel heeft minstens ${ECHT.minSignalen} van deze ${aantalSignalen()} signalen in dezelfde richting nodig, anders wordt het niet in stemming gebracht: (1) trend, (2) RSI onder 35 voor kopen of boven 70 voor verkopen, (3) belangrijk nieuws van de laatste 24 uur over de munt, (4) angstmeter op extreme angst (kopen) of extreme hebzucht (verkopen)${CONFIG.voorspellerPauze ? '' : ', (5) dagvoorspelling van minstens 60% in die richting'}. Noem in je uitleg welke signalen je ziet.
 - Stemmen: 6 van de 10 voor, 7 bij meer dan €${ECHT.extraStemBoven} of een munt buiten de top ${ECHT.topRank}.
@@ -98,6 +98,7 @@ HET PLAN EN DE REGELS (echt geld${profiel.risico ? `; profiel van de eigenaar: $
 // Is dit een ultieme kans? Dan mag hij de helft van de euro-buffer gebruiken (10% → 5%). Alles moet kloppen:
 // alle 4 signalen, minstens 8 van de 10 stemmen, een top 10-munt, geen noodrem, en hooguit 1× per 30 dagen.
 export function isUltiem({ asset, signalenAantal, voor, markt = {}, stand, opdrachten = [], nu = new Date() }) {
+  if (!(ECHT.ultiem.buffer < ECHT.buffer)) return false;   // zonder euro-buffer valt er niets extra te gebruiken
   if (stand.noodrem || signalenAantal < ECHT.ultiem.signalen || !(voor >= ECHT.ultiem.minStemmen)) return false;
   if ((markt[asset]?.rank ?? 999) > ECHT.topRank) return false;
   return !opdrachten.some(o => String(o.bron || '').startsWith('Ultieme kans') && ['voorstel', 'akkoord', 'bezig', 'uitgevoerd'].includes(o.status) && nu - new Date(o.t) < ECHT.ultiem.perDagen * 864e5);
@@ -194,6 +195,7 @@ export async function echtBijhouden({ db, push, bezit, profiel, nu = new Date() 
     m.inleg = r2(inleg);
   }
   bezit.maatstaf = m;
+  bezit.plan = { spaarpot: ECHT.spaarpot, kansen: ECHT.actiefDeel, euro: ECHT.buffer };   // voor de app: de verdeling
   bezit.inleg = m.inleg;   // voor de app: je inleg (stortingen + je oude crypto), de basis voor winst en noodrem
   const bench = maatstafWaarde(m, prijzen), resultaat = stand.basis / m.inleg - 1;
   // 2. noodrem
