@@ -95,7 +95,6 @@ Tabblad **Variables** → *New repository variable*:
 
 | Naam | Waarde |
 |---|---|
-| `BUDGET_EUR` | `20` |
 | `SEC_CONTACT` | je e-mailadres (de SEC vraagt dit van iedereen die hun gratis meldingen ophaalt) |
 | `APP_URL` | de link van je app (vul je in na stap 7) |
 
@@ -136,7 +135,7 @@ Vóór elke vaste zitting en spoedzitting rekent de verkenner (gewone code, grat
 - Traders stemmen op de rekensom en noemen een kans; die wordt nagekeken (`kalibratie` in de staat).
 - Niet heen en weer: binnen 24 uur niet dezelfde asset kopen en weer verkopen (de stop-loss mag altijd).
 - Jouw eigen vraag gaat niet door de verkenner.
-- **Echt geld:** de zitting handelt altijd met nepgeld (de proef). Staat in je profiel 'parlement' aan, dan krijg je een aangenomen besluit óók als knop voor je echte geld (naar verhouding, binnen het plan). De kern (alleen Bitcoin) loopt los daarvan zodra Uitvoeren aan staat.
+- **Echt geld:** de zitting handelt altijd met nepgeld (de proef). Staat in je profiel 'parlement' aan, dan krijg je een aangenomen besluit óók als knop voor je echte geld (naar verhouding, binnen het plan). De spaarpot (instapplan en maandcontrole) loopt los daarvan zodra Uitvoeren aan staat.
 
 ## Het debat
 
@@ -245,20 +244,25 @@ Het tabblad **Advies** is voor jezelf: je stelt een vraag ("ik heb €200, wat z
 3. Voor de knop: zet in de app bij Mijn profiel **Uitvoeren** aan en kies je grenzen.
 4. Wil je dat het parlement je echte geld belegt: zet ook **Het parlement belegt mijn echte geld** aan en vul bij inzet je bedrag in (bijvoorbeeld €3.000).
 
-### Het parlement belegt je echte geld (plan)
-Staan **Uitvoeren** en **Het parlement belegt mijn echte geld** aan, dan debatteren de traders niet meer over nepgeld maar over je geld op Bitvavo. Elke order komt eerst als voorstel bij jou (melding + knop op Home, Portefeuille en Mijn advies); pas na jouw tik koopt Hamerslag.
+### Hamerslag beheert je echte geld (plan)
+Staat **Uitvoeren** aan, dan beheert Hamerslag je geld op Bitvavo volgens het plan. Elke order komt eerst als voorstel bij jou (melding + knop); pas na jouw tik koopt of verkoopt Hamerslag. De sleutel heeft alleen **Inzien** en **Handelen**, nooit **Opnemen**.
 
 | Deel | Wat | Regel |
 |---|---|---|
-| **Kern** | 50% Bitcoin (geen Ethereum) | Meteen opgebouwd (bij €3.000: €1.500 BTC; geldt niet voor max per order/week). Eén keer per maand bijgesteld als hij 5 procentpunt of meer afwijkt. |
-| **Actief deel** | max 30% | De traders debatteren en stemmen. Alleen crypto op Bitvavo, max 10% per munt, max 4 munten, max 3 aankopen per week, 48 uur rust per munt, minstens €50 per trade. |
-| **Buffer** | min 10% euro | Wordt nooit uitgegeven. |
+| **Spaarpot** | 50% | Bitcoin minstens de helft, daarnaast hooguit 3 andere munten (top 10, minstens 4 jaar oud, ≥ €1 miljoen handel per dag op Bitvavo, geen stablecoins). Hamerslag kiest ze 1× per maand en legt uit waarom. Nieuw geld gaat er in 3 à 4 stapjes over ± 3 weken in (instapplan). 1× per maand bijstellen als een munt 5 procentpunt of meer afwijkt. Nooit vanzelf verkopen. |
+| **Kansen** | max 40% | Het parlement oefent met nepgeld; een aangenomen besluit wordt "wil je dit ook?". Top 100, ≥ €1 miljoen handel per dag op Bitvavo, max 15% per munt, max 5 munten, max 3 aankopen per week, 48 uur rust per munt. |
+| **Euro** | min 10% | Alleen een **ultieme kans** (alle 4 signalen, 8 van 10 stemmen, top 10-munt, hooguit 1× per 30 dagen) mag de helft daarvan gebruiken. |
 
-- **Risicobewaker** (gewone code, kost niets): een voorstel komt alleen in stemming als het aan alle regels voldoet én minstens 2 van 5 signalen heeft: trend, RSI, belangrijk nieuws, angstmeter, dagvoorspelling. Zo wordt er niet te vaak gehandeld.
+- **Verkoopgrens** bij elke kans: 10% (top 10) of 15% onder de hoogste koers sinds aankoop. Hij staat als echte stop-loss-order op Bitvavo (hoort bij jouw ja op de aankoop) en de 5-minutencontrole schuift hem alleen omhoog, nooit omlaag. Geen vast winstdoel.
+- **Bedrag per kans:** zo dat je bij de verkoopgrens hooguit 1,5% van je totaal verliest (bij €3.000: €450 voor een top 10-munt, €300 voor een kleinere). Onder €50: overslaan.
+- **Verkopen:** de eerste 7 dagen geen verkoopvoorstel op eigen idee, behalve bij ernstig nieuws (hack, delisting, rechtszaak): dan meteen een voorstel.
+- **Risicobewaker** (gewone code, kost niets): minstens 2 van de 4 signalen (trend, RSI, belangrijk nieuws, angstmeter). De dagvoorspelling telt niet mee zolang de voorspeller op pauze staat.
 - **Stemmen:** 6 van 10 voor; 7 van 10 bij meer dan €200 of een munt buiten de top 10.
-- **Stop-loss en doel** bij elke aankoop uit het actieve deel (standaard −10% / +20%, het doel minstens 2× de stop). Na de aankoop zet Hamerslag een echte stop-loss-order op Bitvavo; die verkoopt ook als de motor even niet draait.
-- **Noodrem:** staat je geld 15% onder je inleg, dan koopt Hamerslag niets meer tot het weer boven −10% staat. Je krijgt een melding.
-- **Maatstaf:** vergeleken met "niets doen" = op dag 1 alles in Bitcoin steken. Elk uur een punt in de grafiek, zondag een weekoverzicht als melding.
+- **Noodrem:** staat je geld 25% onder je inleg, dan koopt Hamerslag niets meer tot het weer boven −20% staat. Je krijgt een melding (ook als hij eraf gaat).
+- **Inleg:** je stortingen plus de crypto die je op dag 1 al had (ADA, LUNA2). Die telt als inleg, niet als winst.
+- **Maatstaf:** vergeleken met "niets doen" = op dag 1 alles in Bitcoin; nieuwe stortingen gaan erbij tegen de koers van dat moment.
+- **Veiligheid:** een akkoord geldt voor één order en vervalt na 3 uur; niet uitvoeren als de koers 3% in je nadeel bewoog; Uitvoeren uitzetten = noodstop. Draai één keer `supabase/veiligheid.sql` in Supabase (uniek order-nummer, altijd een bedrag, het tijdstip van je akkoord zet de database zelf).
+- **AI-budget:** vast €5 per maand. Is het op, dan stoppen de debatten; de verkenner, de verkoopgrenzen, de noodrem en de spaarpot draaien door.
 
 Zonder Bitvavo-koppeling werkt het ook: vul je bezit dan zelf in bij je profiel.
 
@@ -288,9 +292,9 @@ node test/reservebronnen.js     # prijscontrole, reservebronnen en ECB/Fed-nieuw
 node test/extrabronnen.js       # nieuws per aandeel, cijferkalender, SEC, FRED en een ronde met de echte bronnenketen
 node test/advies.js             # Mijn advies: Bitvavo-handtekening, aankoopprijzen, advies en seintjes
 node test/uitvoeren.js          # Uitvoeren: voorstel → akkoord → order, grenzen, koerscheck, noodstop, fouten
-node test/echtgeld.js           # Echt geld: kern, risicobewaker, signalen, noodrem, maatstaf, zitting → voorstel → order + stop-loss
+node test/echtgeld.js           # Echt geld: spaarpot, instapplan (€500/€2.000), verkoopgrens, noodrem, risicobewaker, kans < €50, wil je dit ook?
 node test/verkenner.js          # Verkenner: rekensom, geen debat zonder kans, trendregel, twee stemrondes, gemiste kansen
-node test/kosten.js             # Kostenmeter: per onderdeel, nieuwe maand, stop zittingen op €18, alles op €20
+node test/kosten.js             # Kostenmeter: per onderdeel, nieuwe maand, stop debatten op €4, alles op €5
 ```
 
 De weeksimulatie laat ook zien hoeveel zittingen er komen en wat het ongeveer kost.

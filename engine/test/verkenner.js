@@ -73,7 +73,7 @@ function nepAI(stemGedrag) {
 }
 const meldingen = [];
 const push = async m => { meldingen.push(m); return true; };
-const zitting = (db, llm, dag, extra = {}) => ronde({ db, bronnen: bronnen(extra.nieuws), llm, beurtPauze: 0, nu: extra.nu || nu, push, uitgebreid: true, extraBronnen: dagVan(dag), dividendData: async () => ({}), verkenner: true, bitvavoKoersen: async () => ({ BTC: { prijs: 80000 }, ETH: { prijs: 3000 }, SOL: { prijs: 100 } }), ...extra.opties });
+const zitting = (db, llm, dag, extra = {}) => ronde({ db, bronnen: bronnen(extra.nieuws), llm, beurtPauze: 0, nu: extra.nu || nu, push, uitgebreid: true, extraBronnen: dagVan(dag), dividendData: async () => ({}), verkenner: true, bitvavoKoersen: async () => ({ BTC: { prijs: 80000, volume: 5e7 }, ETH: { prijs: 3000, volume: 2e7 }, SOL: { prijs: 100, volume: 5e6 } }), ...extra.opties });
 
 // 1. Geen kans (alles daalt): de zitting sluit zonder debat en zonder stemmen. Alleen het nieuws over XRP kost één Haiku-aanroep.
 {
@@ -111,10 +111,10 @@ const zitting = (db, llm, dag, extra = {}) => ronde({ db, bronnen: bronnen(extra
   assert.equal(db.data.trades[0].asset, 'SOL'); assert.equal(db.data.trades[0].bedrag, 100);
   const pos = db.data.state.positions.SOL;
   assert.ok(pos.stop < 0 && pos.doel >= 2 * Math.abs(pos.stop) - 1e-9, 'stop en doel van de verkenner op de positie');
-  // echt geld: 10% van het nepgeld = 10% van €3.000 = €300, als knop voor jou
+  // echt geld: SOL is top 10, dus verkoopgrens 10%: bij de grens hooguit 1,5% van €3.000 verlies = €450 (= ook max 15% per munt)
   const o = db.data.opdrachten[0];
-  assert.deepEqual([o.asset, o.kant, o.bedrag, o.bron], ['SOL', 'koop', 300, 'Trendregel (0/5 tegen)']);
-  assert.ok(meldingen.some(m => /Gekocht: SOL voor €100 · wil je dit ook\?/.test(m.titel) && /koop €300 SOL/.test(m.tekst)));
+  assert.deepEqual([o.asset, o.kant, o.bedrag, o.bron, o.stop, o.doel], ['SOL', 'koop', 450, 'Trendregel (0/5 tegen)', 90, null]);
+  assert.ok(meldingen.some(m => /Gekocht: SOL voor €100 · wil je dit ook\?/.test(m.titel) && /koop €450 SOL/.test(m.tekst)));
   // kosten per onderdeel
   const k = db.data.state.kosten.onderdelen;
   assert.ok(k.debat > 0 && k.stemmen > 0 && !k.verkenner, 'geen nieuws: de verkenner kostte niets');

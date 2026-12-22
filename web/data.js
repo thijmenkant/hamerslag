@@ -46,7 +46,7 @@ export async function laad() {
     q(c.from('state').select('*').eq('id', 1).maybeSingle()).then(r => r?.data ? { ...r.data, id: 1 } : r),
     q(c.from('snapshots').select('t,value,bench,cash').order('t', { ascending: false }).limit(2000)),
     q(c.from('trades').select('*').order('t', { ascending: false }).limit(50)),
-    q(c.from('headlines').select('*').gte('published_at', sinds).order('importance', { ascending: false }).order('published_at', { ascending: false }).limit(20)),
+    q(c.from('headlines').select('*').gte('published_at', sinds).order('importance', { ascending: false }).order('published_at', { ascending: false }).limit(60)),
     q(c.from('rounds').select('*').order('id', { ascending: false }).limit(30)),
     q(c.from('voorzittingen').select('*').order('id', { ascending: false }).limit(48)),
     laadVragen().catch(() => []),
@@ -68,7 +68,10 @@ export async function laad() {
     ]);
     messages = m; sources = Object.fromEntries(s.map(x => [x.id, x]));
   }
-  return { demo: false, traders, market, state, snapshots: snapshots.reverse(), trades, headlines, round, laatste: rounds[0] || null, besluit: rounds.find(r => r.status === 'klaar') || null, rondes: rounds, voorzittingen, vragen, live, dagen, voorspellingen, ideeen, messages, sources };
+  // Elke zitting bewaart de koppen opnieuw: dezelfde kop maar één keer tonen
+  const gezienKop = new Set();
+  const koppen = (headlines || []).filter(h => { const k = String(h.url || h.title || '').toLowerCase().trim(); if (gezienKop.has(k)) return false; gezienKop.add(k); return true; });
+  return { demo: false, traders, market, state, snapshots: snapshots.reverse(), trades, headlines: koppen, round, laatste: rounds[0] || null, besluit: rounds.find(r => r.status === 'klaar') || null, rondes: rounds, voorzittingen, vragen, live, dagen, voorspellingen, ideeen, messages, sources };
 }
 
 // Live updates: nieuwe berichten, rondes en koersen
@@ -228,7 +231,7 @@ export async function beslisOpdracht(id, akkoord) {
   const status = akkoord ? 'akkoord' : 'afgewezen';
   if (!isLive()) { const o = demoAdvies.opdrachten.find(x => x.id === id); if (o) Object.assign(o, { status, akkoord_at: new Date().toISOString() }); return; }
   const c = await client();
-  const { data, error } = await c.from('opdrachten').update({ status, akkoord_at: new Date().toISOString() }).eq('id', id).eq('status', 'voorstel').select('id');
+  const { data, error } = await c.from('opdrachten').update({ status }).eq('id', id).eq('status', 'voorstel').select('id');
   if (error) throw error;
   if (!data?.length) throw new Error('Dit voorstel is verlopen of al afgehandeld.');
 }

@@ -47,7 +47,7 @@ const vraag = (db, tekst = 'Wat zal ik kopen?') => db.data.adviezen.push({ id: d
 const akkoord = (db, id, t) => Object.assign(db.data.opdrachten.find(o => o.id === id), { status: 'akkoord', akkoord_at: t.toISOString() });
 
 // 1. advies 'koop €900 BTC' en 'bijkopen €900 ETH'. Totaal €1.300 (€1.000 euro + €300 ETH).
-//    BTC: verlaagd tot max per order (€400). ETH: hoogstens 10% = €130, er zit al €300 in → geblokkeerd.
+//    BTC: verlaagd tot max per order (€400). ETH: hoogstens 15% = €195, er zit al €300 in → geblokkeerd.
 {
   const db = opzet(); vraag(db);
   const r = await check(db, llmMet([{ actie: 'KOPEN', asset: 'BTC', bedrag: 900 }, { actie: 'BIJKOPEN', asset: 'ETH', bedrag: 900 }, { actie: 'KOPEN', asset: 'SPY', bedrag: 100, waar: 'broker' }]), nu);
@@ -55,7 +55,7 @@ const akkoord = (db, id, t) => Object.assign(db.data.opdrachten.find(o => o.id =
   const [o, oe] = db.data.opdrachten;
   assert.equal(o.status, 'voorstel'); assert.equal(o.kant, 'koop'); assert.equal(o.markt, 'BTC-EUR'); assert.equal(o.soort, 'advies');
   assert.equal(o.bedrag, 400); assert.match(o.reden, /per order/);
-  assert.equal(oe.status, 'geblokkeerd'); assert.match(oe.reden, /10% in ETH/, 'Ethereum is geen kern meer: max 10%, en er zit al €300 in');
+  assert.equal(oe.status, 'geblokkeerd'); assert.match(oe.reden, /15% in ETH/, 'Ethereum is geen spaarpot-munt: max 15%, en er zit al €300 in');
   assert.ok(r.voorstellen.length >= 1);
   oe.status = 'afgewezen';
   assert.ok(meldingen.at(-1).tekst.includes('Tik om uit te voeren'));
@@ -105,7 +105,7 @@ const akkoord = (db, id, t) => Object.assign(db.data.opdrachten.find(o => o.id =
   vraag(db);
   await check(db, llmMet([{ actie: 'KOPEN', asset: 'BTC', bedrag: 100 }]), na(200));
   const o = db.data.opdrachten[1]; akkoord(db, o.id, na(201));
-  await check(db, llmMet([]), na(201 + 95));
+  await check(db, llmMet([]), na(201 + 185));   // een akkoord vervalt na 3 uur
   assert.equal(o.status, 'geblokkeerd'); assert.match(o.reden, /Te laat/);
 }
 
@@ -198,11 +198,11 @@ const akkoord = (db, id, t) => Object.assign(db.data.opdrachten.find(o => o.id =
   await run(db, llmMet([]), na(5));
   assert.equal(stops.length, 1); assert.equal(stops[0].stop, 72000); assert.equal(stops[0].markt, 'BTC-EUR');
   assert.equal(o.resultaat.stopOrder.status, 'open');
-  assert.ok(meldingen.some(m => m.titel === 'Gekocht: BTC' && m.tekst.includes('Stop-loss staat op Bitvavo')));
+  assert.ok(meldingen.some(m => m.titel === 'Gekocht: BTC' && m.tekst.includes('Verkoopgrens staat op')));
   // stop gaat af (Bitvavo meldt 'filled') → melding
   opties.status = async () => ({ status: 'filled', aantal: 0.00125, eur: 89.5, gemPrijs: 71600 });
   await run(db, llmMet([]), na(60));
-  assert.ok(meldingen.some(m => m.titel === 'Stop-loss uitgevoerd: BTC'));
+  assert.ok(meldingen.some(m => m.titel === 'Verkoopgrens geraakt: BTC verkocht'));
   assert.equal(o.resultaat.stopOrder.status, 'uitgevoerd');
   delete opties.status;
   // tweede aankoop met stop, daarna alles verkopen: eerst de stop annuleren

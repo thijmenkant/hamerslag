@@ -99,16 +99,21 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   if (!staat) { staat = nieuweStaat(prijzen); log('nieuwe portefeuille met €1.000 nepgeld'); }
   for (const s of SYMS) if (!staat.bench?.[s] && prijzen[s]) (staat.bench ||= {})[s] = prijzen[s];
 
-  // 3b. Kostenmeter: zittingen stoppen op budget − reserve (de rest is voor jouw adviesvragen), spaarstand vanaf 70% daarvan
+  // 3b. Kostenmeter: debatten stoppen op budget − reserve (de rest is voor jouw adviesvragen), spaarstand vanaf 70% daarvan.
+  //     Is het budget op, dan draait de zitting zonder AI door: vangnetten en de verkenner (rekenregels) wel, debat niet.
   const kst = kostenVan(staat, nu, ruw.usdEur?.koers);
   const grens = kostenGrenzen(kst);
-  if (grens.zittingenDicht) {
-    if (!kst.zittingenGestopt) { kst.zittingenGestopt = true; await push({ titel: 'Zittingen gepauzeerd: budget', tekst: `De zittingen hebben €${CONFIG.budgetEur - CONFIG.adviesReserve} van het AI-budget gebruikt. De laatste €${CONFIG.adviesReserve} is voor je eigen adviesvragen. Volgende maand gaat het vanzelf verder.`, prio: 5 }); }
+  const budgetOp = grens.zittingenDicht;
+  if (budgetOp) {
+    if (!kst.zittingenGestopt) { kst.zittingenGestopt = true; await push({ titel: 'Debatten gepauzeerd: AI-budget op', tekst: `Het AI-budget van €${CONFIG.budgetEur} is bijna op. Er komen geen debatten meer tot volgende maand. De verkenner, de verkoopgrenzen, de noodrem en je spaarpot werken gewoon door.`, prio: 5 }); }
     if (grens.allesDicht) kst.gestopt = true;
-    bewaarIn(staat); await db.saveState(staat);
-    log(`budget zittingen op: €${kst.eur.toFixed(2)} van €${CONFIG.budgetEur - CONFIG.adviesReserve}, geen ronde`);
-    await vg.stop();
-    return { uitkomst: 'BUDGET' };
+    if (!metVerkenner) {   // jouw eigen vraag aan het parlement heeft een debat nodig: dat kan nu niet
+      bewaarIn(staat); await db.saveState(staat);
+      log(`budget op: €${kst.eur.toFixed(2)} van €${CONFIG.budgetEur - CONFIG.adviesReserve}, geen debat`);
+      await vg.stop();
+      return { uitkomst: 'BUDGET' };
+    }
+    log(`budget op: €${kst.eur.toFixed(2)}, zitting zonder AI (alleen vangnetten en de verkenner)`);
   }
   const spaarstand = grens.spaarstand;
 
@@ -141,7 +146,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   // 4. Maandelijkse wissel
   let actief = traders.filter(t => t.active);
   const wissel = [];
-  if (isNieuweMaand(staat, nu)) {
+  if (isNieuweMaand(staat, nu) && !budgetOp) {
     const merged = actief.map(t => ({ ...t, goed: (t.goed || 0) + (stats[t.id]?.goed || 0), fout: (t.fout || 0) + (stats[t.id]?.fout || 0) }));
     const weg = kiesVertrekker(merged);
     if (weg) {
@@ -171,7 +176,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     log(`vangnet ${v.reden}: ${v.asset} (${v.soort})`);
     await push({ titel: vt.titel, tekst: vt.tekst, prio: 4 });
   }
-  if (spoed) {
+  if (spoed && !budgetOp) {
     const zin = await simpelNieuws(llm, spoed.titel);
     await push({ titel: `Spoedzitting${spoed.assets?.[0] && spoed.assets[0] !== 'MARKT' ? ` over ${spoed.assets[0]}` : ''}`, tekst: `${zin || 'Er is belangrijk nieuws.'} De traders kijken nu of we iets moeten doen.`, prio: 4 });
   }
@@ -206,7 +211,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     if (metVerkenner) {
       const nepWaarde = waarde(staat, prijzen);
       vk = await verken({ dag: dagCloses, nieuws: ruw.nieuws, posities: staat.positions || {}, nu, focus: spoed ? (spoed.assets || []).filter(a => a !== 'MARKT').length ? spoed.assets : null : null,
-        kern: staat.plan ? VERKENNER.kern : [], llm,
+        kern: staat.plan ? VERKENNER.kern : [], llm: budgetOp ? null : llm,
         kostenVan: a => vindAsset(a)?.soort === 'crypto' ? VERKENNER.kostenPerKant : kostenVoor(a),
         magNiet: (actie, asset) => magHandelen(actie, asset, staat, prijzen, nu) || wisselTeSnel(staat, actie, asset, nu) });
       // herhaald? (kort geleden afgewezen, niets veranderd) → de volgende kans
@@ -219,7 +224,9 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       }
       await bewaarIdeeen(db, vk, { roundId: round.id, gekozen: x, nu });
       log(`verkenner: ${vk.bekeken} bekeken, ${vk.ideeen} ideeën, ${vk.kansen.length + vk.meer.length} met positieve rekensom${x ? ` → ${x.actie} ${x.asset} (${(x.ev * 100).toFixed(1)}%)` : ''}`);
-      if (x) {
+      if (x && budgetOp) {
+        geenTekst = `De verkenner vond een kans (${somTekst(x)}), maar het AI-budget van deze maand is op: geen debat. De kans wordt over 3 dagen nagekeken. De verkoopgrenzen, de noodrem en je spaarpot werken gewoon door.`;
+      } else if (x) {
         const bron = { id: `B${pakket.length + 1}`, kind: 'verkenner', publisher: 'De verkenner (rekenregels)', title: somTekst(x), url: vindAsset(x.asset)?.soort === 'crypto' ? `https://bitvavo.com/nl/markets/${x.asset}-EUR` : `https://finance.yahoo.com/quote/${x.asset}`, published_at: nu.toISOString(), data: { sym: x.asset, ev: x.ev, kans: x.kans } };
         pakket.push(bron);
         await db.insertSources([{ round_id: round.id, ...bron }]);
@@ -254,7 +261,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
 
     let uitkomst = 'GEEN VOORSTEL', voor = null, trade = null, tradeMelding = null, uitleg = null;
     if (!voorstel) {
-      if (vk) uitkomst = 'GEEN KANS';
+      if (vk) uitkomst = budgetOp ? 'BUDGET' : 'GEEN KANS';
       await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: geenTekst || (herhaald.size ? 'Geen nieuw voorstel: wat op tafel kwam, is kort geleden al afgewezen en er is sindsdien niets veranderd. Het parlement doet deze ronde niets.' : 'Geen geldig koop- of verkoopvoorstel. Het parlement doet deze ronde niets.'), action: { ...(herhaald.size ? { herhaald: true } : {}), ...(vk ? { verkenner: { bekeken: vk.bekeken, ideeen: vk.ideeen, kansen: 0 } } : {}) } })]);
     } else {
       await db.updateRound(round.id, { phase: 'debat', proposal: voorstel });

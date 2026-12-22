@@ -6,8 +6,8 @@ export const env = (k, d = undefined) => (process.env[k] === undefined || proces
 
 export const CONFIG = {
   model: env('CLAUDE_MODEL', 'claude-haiku-5-5'),   // voorstellen, debat en controle (snel en goedkoop)
-  budgetEur: Number(env('BUDGET_EUR', 20)),          // harde stop per maand voor ALLE AI-kosten
-  adviesReserve: 2,                                  // zittingen stoppen €2 eerder: dat is voor je eigen adviesvragen
+  budgetEur: 5,                                      // vast AI-budget per maand (bewust niet instelbaar): daarna stoppen de debatten, de rest draait door
+  adviesReserve: 1,                                  // debatten stoppen €1 eerder: dat is voor je eigen adviesvragen en de spaarpot-keuze
   voorspellerPauze: env('VOORSPELLER_PAUZE', 'ja') !== 'nee',   // pauze: 37% goed bij een basiskans van 51% (dec 2026)
   spaarstandVanaf: 0.7,                              // vanaf 70% van het budget stemmen ook de Sonnet-traders met Haiku
   effort: env('AI_EFFORT', 'low'),                   // hoe lang de modellen eerst nadenken (betaald als output): low = kort en goedkoop
@@ -128,33 +128,54 @@ export const ADVIES = {
   maxPerWeek: 1000,                                  // euro aan aankopen per 7 dagen
   koersMarge: 0.03,                                  // niet uitvoeren als de koers sinds het voorstel 3% in je nadeel bewoog
   voorstelUren: 3,                                   // zo lang kun je op Uitvoeren drukken
-  akkoordMinuten: 90,                                // na je akkoord moet de order binnen deze tijd geplaatst zijn, anders vervalt hij
+  akkoordMinuten: 180,                               // een akkoord geldt voor één order en vervalt na 3 uur
   operatorId: Number(env('BITVAVO_OPERATOR_ID', '1001')),   // verplicht bij Bitvavo: een vast nummer voor 'deze bot'
 };
 
-// Echt geld: het parlement belegt je Bitvavo-geld (aan in je profiel: Uitvoeren + 'Het parlement belegt mijn geld').
-// Plan: kern (Bitcoin + Ethereum, vaste verdeling, maandelijks bijstellen), actief deel (de traders), euro-buffer.
-// Elke order blijft een knop voor jou: niets zonder jouw tik.
+// Echt geld: Hamerslag beheert je Bitvavo-geld volgens het plan. Elke order blijft een knop voor jou: niets zonder jouw tik.
+//   Spaarpot (kern)  50%: Bitcoin minstens de helft, daarnaast hooguit 3 andere munten (top 10, ≥ 4 jaar oud,
+//                    goed verhandelbaar op Bitvavo, geen stablecoins). Opbouwen met het instapplan, 1× per maand controle.
+//   Kansen           hooguit 40%: vrije keuze uit de top 100 (≥ €1 miljoen handel per dag op Bitvavo), elk met een
+//                    meeschuivende verkoopgrens. Hoogstens 15% per munt, 5 munten tegelijk, 3 aankopen per week.
+//   Euro             altijd minstens 10%. Alleen een 'ultieme kans' mag daar de helft van gebruiken (zie ultiem).
 export const ECHT = {
-  kern: { BTC: 0.50 },                   // doelverdeling van de kern (van je totale Bitvavo-waarde): alleen Bitcoin
-  maxPerMunt: { BTC: 0.50 },             // hoogstens dit deel in één munt (Ethereum telt als 'andere munt') ...
-  maxAnderMunt: 0.10,                    // ... en elke andere munt hoogstens 10%
-  actiefDeel: 0.30,                      // waarmee de traders vrij handelen (alle munten behalve de kern)
-  buffer: 0.10,                          // altijd minstens 10% in euro laten staan
-  minTrade: 50,                          // kleinere trades kosten naar verhouding te veel
-  maxAankopenPerWeek: 3,                 // nieuwe aankopen van het parlement per 7 dagen
-  maxActieveMunten: 4,                   // hoogstens 4 munten tegelijk in het actieve deel
+  spaarpot: 0.50,                        // deel van je totaal
+  spaarpotBtcMin: 0.50,                  // Bitcoin is minstens de helft van de spaarpot
+  spaarpotMaxAnder: 3,                   // daarnaast hooguit 3 andere munten
+  spaarpotTop: 10,                       // alleen munten uit de top 10 op marktwaarde
+  spaarpotMinJaren: 4,                   // die minstens 4 jaar bestaan
+  spaarpotMinAndere: 0.10,               // een andere munt krijgt minstens 10% van de spaarpot (anders te klein om te kopen)
+  actiefDeel: 0.40,                      // kansen: hoogstens 40% van je totaal
+  maxPerKans: 0.15,                      // hoogstens 15% van je totaal in één kans-munt
+  maxActieveMunten: 5,
+  maxAankopenPerWeek: 3,
   afkoelUren: 48,                        // dezelfde munt niet binnen 48 uur opnieuw
-  minSignalen: 2,                        // van de 5: trend, RSI, nieuws, angstmeter, dagvoorspelling
+  kansTop: 100,                          // kansen: alleen munten uit de top 100
+  minVolumeEur: 1e6,                     // en minstens €1 miljoen handel per dag op Bitvavo
+  verkoopgrens: { top10: 0.10, anders: 0.15 },   // meeschuivende verkoopgrens: zoveel onder de hoogste koers sinds aankoop
+  grensStap: 0.01,                       // de grens schuift pas mee als hij minstens 1% omhoog kan (scheelt verzoeken)
+  maxVerliesPerKans: 0.015,              // bedrag per kans: bij de verkoopgrens verlies je hooguit 1,5% van je totaal
+  verkoopRustDagen: 7,                   // de eerste 7 dagen geen verkoopvoorstel op eigen idee (wel bij ernstig nieuws)
+  buffer: 0.10,                          // altijd minstens 10% in euro
+  ultiem: { buffer: 0.05, minStemmen: 8, signalen: 4, perDagen: 30 },   // ultieme kans: mag de buffer tot 5% gebruiken
+  minTrade: 50,                          // kleinere trades kosten naar verhouding te veel: overslaan
+  minSignalen: 2,                        // van de 4: trend, RSI, nieuws, angstmeter
   extraStemBoven: 200,                   // meer dan €200 of een munt buiten de top 10: 7 stemmen nodig
   topRank: 10,
-  stop: 0.10, doel: 0.20,                // standaard stop-loss en doel van het parlement (winst ≥ 2× verlies)
-  noodrem: -0.15,                        // 15% verlies op alles wat je inlegde: niets meer kopen
-  noodremUit: -0.10,
-  herbalanceer: 0.05,                    // de kern 1× per maand terug naar de verdeling als hij 5%-punt afwijkt
+  noodrem: -0.25,                        // 25% onder je inleg: niets meer kopen
+  noodremUit: -0.20,                     // weer aan boven −20%
+  herbalanceer: 0.05,                    // spaarpot: 1× per maand bijstellen als een munt 5 procentpunt afwijkt
+  instap: { stappen: 4, minStappen: 3, dagen: 21, opnieuwUren: 24, maxPogingen: 3 },   // nieuw geld in 3 à 4 stapjes over ± 3 weken
   maatstaf: { BTC: 1 },                  // waarmee we ons meten: alles op dag 1 in Bitcoin en niets meer doen
+  inbreng: { ADA: 39.44, LUNA2: 0.02 },  // crypto die je al had op dag 1: telt als inleg, niet als winst
 };
-export const maxVoorMunt = sym => ECHT.maxPerMunt[sym] ?? ECHT.maxAnderMunt;
+// Wanneer werd een munt gelanceerd? (voor de spaarpot: minstens 4 jaar oud). Onbekend = niet in de spaarpot.
+export const LANCERING = {
+  BTC: '2009-01', ETH: '2015-07', XRP: '2012-06', BNB: '2017-07', SOL: '2020-03', DOGE: '2013-12', ADA: '2017-09', TRX: '2017-09',
+  LTC: '2011-10', BCH: '2017-08', LINK: '2017-09', XLM: '2014-07', AVAX: '2020-09', DOT: '2020-08', HBAR: '2019-09', XMR: '2014-04',
+  SHIB: '2020-08', UNI: '2020-09', NEAR: '2020-04', ATOM: '2019-03', ETC: '2016-07', ZEC: '2016-10', LEO: '2019-05', TON: '2021-08',
+  ICP: '2021-05', APT: '2022-10', SUI: '2023-05', HYPE: '2024-11', PEPE: '2023-04', TAO: '2023-03', CRO: '2018-11', ALGO: '2019-06',
+};
 
 export const ZITTING = {
   // Vaste zittingen, 7 per dag (Nederlandse tijd), altijd, zonder voorzitting vooraf. Afgestemd op de Amerikaanse

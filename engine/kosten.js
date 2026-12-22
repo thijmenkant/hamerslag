@@ -1,10 +1,10 @@
 // Kostenmeter: wat kost de AI deze maand, per onderdeel? Eén plek voor zittingen, advies en de voorspeller.
-// Harde stop: zittingen stoppen op budget − reserve (standaard €18 van €20), zodat de laatste euro's
+// Harde stop: debatten stoppen op budget − reserve (standaard €4 van €5), zodat de laatste euro's
 // overblijven voor je eigen adviesvragen. Bij het volle budget stopt alles.
 import { CONFIG } from './config.js';
 
-export const ONDERDELEN = ['verkenner', 'debat', 'stemmen', 'advies', 'uitleg', 'voorspeller', 'overig'];
-export const ONDERDEEL_NAAM = { verkenner: 'Verkenner', debat: 'Voorstellen en debat', stemmen: 'Stemmen', advies: 'Jouw advies', uitleg: 'Uitleg', voorspeller: 'Voorspeller', overig: 'Overig' };
+export const ONDERDELEN = ['verkenner', 'debat', 'stemmen', 'advies', 'spaarpot', 'uitleg', 'leren', 'voorspeller', 'overig'];
+export const ONDERDEEL_NAAM = { verkenner: 'Verkenner', debat: 'Voorstellen en debat', stemmen: 'Stemmen', advies: 'Jouw advies', spaarpot: 'Spaarpot kiezen', uitleg: 'Uitleg', leren: 'Leren', voorspeller: 'Voorspeller', overig: 'Overig' };
 
 export const maandCode = nu => new Date(nu).toISOString().slice(0, 7);
 const r2 = v => Math.round(v * 100) / 100;

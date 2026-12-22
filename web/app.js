@@ -28,7 +28,7 @@ const modelVan = t => { const k = t.model || MODEL_VAN[t.id] || 'haiku'; return 
 // Gezondheid: draait het parlement nog? (rood als de laatste ronde te lang geleden is of mislukte)
 function gezondheid() {
   const k = D.state?.kosten;
-  if (k?.gestopt || (k && k.eur >= (k.budget || 50))) return { niveau: 'rood', titel: 'Gepauzeerd: maandbudget op', tekst: `De AI-kosten zijn €${nf(k.eur)} van €${k.budget || 50}. Volgende maand gaat het vanzelf verder.` };
+  if (k?.gestopt || (k && k.eur >= (k.budget || 5))) return { niveau: 'rood', titel: 'Gepauzeerd: maandbudget op', tekst: `De AI-kosten zijn €${nf(k.eur)} van €${k.budget || 5}. Volgende maand gaat het vanzelf verder.` };
   if (D.demo) return null;
   const r = D.laatste, check = D.voorzittingen?.[0];
   if (!r && !check) return { niveau: 'oranje', titel: 'Nog niets gedraaid', tekst: 'Start in GitHub bij Actions de workflow "Hamerslag uurcheck" met Run workflow.' };
@@ -305,7 +305,8 @@ async function verversMeldingen() {
 // en stuurt aangenomen voorstellen als 'wil je dit ook?' naar jou als dat in je profiel aan staat.
 const echtAan = () => !!A?.bezit?.bitvavo?.ok;
 const tabVan = () => (location.hash || '#home').slice(1);
-const KERN = { BTC: 0.50 };   // de kern is alleen Bitcoin
+// De spaarpot (50%): de munten die Hamerslag 1× per maand kiest (zonder keuze: alleen Bitcoin). Doel = deel van je totaal.
+const spaarpot = () => { const m = A?.bezit?.spaarpot?.munten || { BTC: 1 }; return Object.fromEntries(Object.entries(m).map(([s, w]) => [s, 0.5 * w])); };
 function echtStand() {
   const b = A.bezit, pos = (b.posities || []).filter(p => p.waar === 'Bitvavo').sort((x, y) => (y.waarde || 0) - (x.waarde || 0));
   const eurVrij = Number(b.bitvavo?.eur || 0), waarde = eurVrij + pos.reduce((a, p) => a + (p.waarde || 0), 0);
@@ -313,13 +314,13 @@ function echtStand() {
   const m = b.maatstaf;
   let bench = null;
   if (m?.units) { bench = 0; for (const [s, n] of Object.entries(m.units)) { if (!(koers(s) > 0)) { bench = null; break; } bench += n * koers(s); } }
-  const inleg = Number(b.aankoop?.inleg) > 0 ? Number(b.aankoop.inleg) : m?.inleg || Number(A.profiel?.inzet) || null;
+  const inleg = Number(b.inleg) > 0 ? Number(b.inleg) : m?.inleg || Number(A.profiel?.inzet) || null;   // stortingen + de crypto die je al had (telt niet als winst)
   return { pos, eurVrij, waarde, bench, inleg, r: inleg ? waarde / inleg - 1 : null, sinds: m?.t || null, noodrem: !!b.noodrem?.aan };
 }
 const echtSnaps = () => A?.snapshots || A?.bezit?.grafiek || [];   // je echte geld: elk uur een punt in mijn_bezit (de tabel snapshots is het nepgeld)
 const openVoorstellen = () => (A?.opdrachten || []).filter(o => o.status === 'voorstel' && new Date(o.geldig_tot) > new Date());
 const wachtKaart = (open = openVoorstellen()) => { return open.length ? `<div class="card echt-wacht"><div class="card-h"><h2>Wacht op jou <span class="pill">${open.length}</span></h2><span class="mut" style="font-size:12px">pas na jouw tik koopt Hamerslag</span></div><div class="card-b">${open.map(opdrachtBlok).join('')}</div></div>` : ''; };
-const noodremBalk = s => s.noodrem ? `<div class="alarm rood"><b>Noodrem staat aan</b><span>Je geld staat meer dan 15% onder je inleg. Het parlement koopt niets tot het boven −10% herstelt. Verkopen en advies vragen kan wel.</span></div>` : '';
+const noodremBalk = s => s.noodrem ? `<div class="alarm rood"><b>Noodrem staat aan</b><span>Je geld staat meer dan 25% onder je inleg. Hamerslag koopt niets tot het boven −20% herstelt. De verkoopgrenzen werken gewoon door.</span></div>` : '';
 const tovNiets = s => s.bench != null ? `<span title="Wat je had gehad als je op dag 1 alles in Bitcoin had gestoken en niets meer had gedaan"><b class="${s.waarde - s.bench >= 0 ? 'up' : 'dn'}">${s.waarde - s.bench >= 0 ? '+' : '−'}${eur(Math.abs(s.waarde - s.bench), 0)}</b> t.o.v. niets doen</span>` : '';
 function tekenEchtLijn(c, opties) {
   const s = echtStand(), pts = echtSnaps();
@@ -329,15 +330,15 @@ function tekenEchtLijn(c, opties) {
   ], opties);
 }
 function echtDelen(s) {
-  const waardeVan = sym => s.pos.find(p => p.sym === sym)?.waarde || 0;
-  const actief = s.pos.filter(p => !KERN[p.sym]).reduce((a, p) => a + (p.waarde || 0), 0);
+  const sp = spaarpot();
+  const som = f => s.pos.filter(p => f(p.sym)).reduce((a, p) => a + (p.waarde || 0), 0);
   return [
-    { naam: 'Bitcoin', sub: 'kern', val: waardeVan('BTC'), doel: KERN.BTC, kleur: '#F25600', tekst: 'doel 50%' },
-    { naam: 'Actief deel', sub: 'jouw ja op voorstellen', val: actief, doel: 0.30, kleur: '#059669', tekst: 'max 30%' },
+    { naam: 'Spaarpot', sub: Object.keys(sp).join(' · '), val: som(x => x in sp), doel: 0.50, kleur: '#F25600', tekst: 'doel 50%', kern: true },
+    { naam: 'Kansen', sub: 'met verkoopgrens', val: som(x => !(x in sp)), doel: 0.40, kleur: '#059669', tekst: 'max 40%' },
     { naam: 'Euro', sub: 'buffer', val: s.eurVrij, doel: 0.10, kleur: '#94A3B8', tekst: 'min 10%' },
   ];
 }
-const verdelingHtml = (s, kort = false) => { const tot = s.waarde || 1; return echtDelen(s).map(d => { const a = d.val / tot; const af = d.sub === 'kern' ? Math.abs(a - d.doel) >= 0.05 : d.naam === 'Euro' ? a < d.doel : a > d.doel; return `<div class="ev-rij"><div class="ev-kop"><b>${d.naam}${kort ? '' : ` <em>${d.sub}</em>`}</b><span>${kort ? '' : `${eur(d.val, 0)} · `}<b class="${af ? 'dn' : ''}">${Math.round(a * 100)}%</b> <em>${d.tekst}</em></span></div><div class="ev-bar"><i style="width:${Math.min(100, a * 100)}%;background:${d.kleur}"></i><u style="left:${d.doel * 100}%"></u></div></div>`; }).join(''); };
+const verdelingHtml = (s, kort = false) => { const tot = s.waarde || 1; return echtDelen(s).map(d => { const a = d.val / tot; const af = d.kern ? Math.abs(a - d.doel) >= 0.05 : d.naam === 'Euro' ? a < d.doel : a > d.doel; return `<div class="ev-rij"><div class="ev-kop"><b>${d.naam}${kort ? '' : ` <em>${d.sub}</em>`}</b><span>${kort ? '' : `${eur(d.val, 0)} · `}<b class="${af ? 'dn' : ''}">${Math.round(a * 100)}%</b> <em>${d.tekst}</em></span></div><div class="ev-bar"><i style="width:${Math.min(100, a * 100)}%;background:${d.kleur}"></i><u style="left:${d.doel * 100}%"></u></div></div>`; }).join(''); };
 function renderEchtPortefeuille() {
   if (!echtAan()) { $('#v-echt').innerHTML = `<h2 class="pagetitle">Echt geld</h2><div class="card"><div class="card-b"><p>Nog geen Bitvavo gekoppeld. Ga naar <a href="#advies">Mijn advies</a> en vul je profiel in; de sleutel zet je zelf in GitHub (BITVAVO_KEY en BITVAVO_SECRET).</p></div></div>`; return; }
   const s = echtStand(), [heel, cent] = nf(s.waarde).split(',');
@@ -359,18 +360,18 @@ function renderEchtPortefeuille() {
       </div>
       <div class="card"><div class="card-h"><h2>Verdeling volgens plan</h2><span class="mut" style="font-size:12px">streepje = doel</span></div>
         <div class="card-b">${verdelingHtml(s)}
-        <p class="mut adv-klein" style="margin:10px 0 0">De kern wordt één keer per maand bijgesteld als hij 5 procentpunt of meer afwijkt. Ook dat komt eerst bij jou langs.</p></div></div>
+        <p class="mut adv-klein" style="margin:10px 0 0">De spaarpot wordt één keer per maand bijgesteld als een munt 5 procentpunt of meer afwijkt. Ook dat komt eerst bij jou langs.</p></div></div>
       <div class="card"><div class="card-h"><h2>Het plan</h2></div><div class="card-b adv-uitleg"><ul>
-        <li><b>Kern</b>: 50% Bitcoin. Blijft staan, alleen bijstellen. Ethereum zit niet in de kern.</li>
-        <li><b>Actief deel</b> (max 30%): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Ook je eigen adviezen kunnen hier landen.</li>
-        <li><b>Grenzen</b>: andere munten max 10% per stuk, max 4 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50 per trade.</li>
-        <li><b>Stop-loss en doel</b> bij elke aankoop. De stop-loss staat echt op Bitvavo.</li>
-        <li><b>Noodrem</b> bij −15% op je inleg: niets meer kopen tot boven −10%.</li>
+        <li><b>Spaarpot</b> (50%): ${esc(Object.keys(spaarpot()).map(s => `${s} ${Math.round(spaarpot()[s] * 100)}%`).join(', '))}. Bitcoin is altijd minstens de helft. Voor maanden tot jaren, nooit vanzelf verkopen.${A.bezit?.spaarpot?.waarom ? ` <i>${esc(A.bezit.spaarpot.waarom)}</i>` : ''}</li>
+        <li><b>Instapplan</b>: nieuw geld gaat in 3 à 4 stapjes over ± 3 weken naar de spaarpot. Elk stapje vraagt Hamerslag eerst aan jou.</li>
+        <li><b>Kansen</b> (max 40%): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Max 15% per munt, max 5 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50.</li>
+        <li><b>Verkoopgrens</b> bij elke kans: verkoopt vanzelf als hij 10% (top 10) of 15% onder zijn hoogste koers zakt. Stijgt hij, dan schuift die grens mee. Het bedrag is zo gekozen dat je dan hooguit 1,5% van je geld verliest.</li>
+        <li><b>Noodrem</b> bij −25% op je inleg: niets meer kopen tot boven −20%.</li>
         <li>Elke order pas na <b>jouw tik</b>. Zondag krijg je een weekoverzicht.</li></ul></div></div>
     </div>
     <div class="col">
       <div class="card"><div class="card-h"><h2>Posities</h2><span class="mut" style="font-size:12px">${eur(s.eurVrij, 0)} euro vrij</span></div>
-        ${s.pos.map(p => { const [bg, fg] = kleurVan(p.sym); const st = stopVan(p.sym); return `<div class="row"><div class="coin" style="background:${bg};color:${fg}">${esc(p.sym)}</div><div class="nm"><b>${esc(p.naam || p.sym)} ${KERN[p.sym] ? '<span class="tag NIKS">kern</span>' : ''}</b><span>${nf(p.aantal || 0, p.aantal < 1 ? 6 : 3)} stuks${p.gemPrijs ? ` · gekocht ${prijs(p.gemPrijs)}` : ''}${st ? ` · stop-loss ${prijs(st.resultaat.stopOrder.stop)}${st.doel ? ` · doel ${prijs(st.doel)}` : ''}` : ''}</span></div><div class="px"><b>${eur(p.waarde || 0)}</b>${p.winst != null ? `<span class="${p.winst >= 0 ? 'up' : 'dn'}">${pct(p.winst, 1)}</span>` : ''}</div></div>`; }).join('') || '<div class="card-b mut">Nog niets gekocht: alles staat in euro.</div>'}
+        ${s.pos.map(p => { const [bg, fg] = kleurVan(p.sym); const st = stopVan(p.sym); return `<div class="row"><div class="coin" style="background:${bg};color:${fg}">${esc(p.sym)}</div><div class="nm"><b>${esc(p.naam || p.sym)} ${spaarpot()[p.sym] ? '<span class="tag NIKS">spaarpot</span>' : ''}</b><span>${nf(p.aantal || 0, p.aantal < 1 ? 6 : 3)} stuks${p.gemPrijs ? ` · gekocht ${prijs(p.gemPrijs)}` : ''}${st ? ` · verkoopgrens ${prijs(st.resultaat.stopOrder.stop)} (schuift mee)` : ''}</span></div><div class="px"><b>${eur(p.waarde || 0)}</b>${p.winst != null ? `<span class="${p.winst >= 0 ? 'up' : 'dn'}">${pct(p.winst, 1)}</span>` : ''}</div></div>`; }).join('') || '<div class="card-b mut">Nog niets gekocht: alles staat in euro.</div>'}
       </div>
       <div class="card"><div class="card-h"><h2>Orders</h2><a class="mut" style="font-size:12px" href="#advies">alles in Mijn advies →</a></div>
         ${historie.map(o => `<div class="row"><span class="tag ${o.kant === 'koop' ? 'KOOP' : 'VERKOOP'}">${o.kant === 'koop' ? 'KOOP' : 'VERKOOP'}</span><div class="nm"><b>${o.alles ? 'alles' : eur(Number(o.resultaat?.eur ?? o.bedrag), 0)} ${esc(o.asset)}</b><span>${dag(o.uitgevoerd_at || o.t)} · ${herkomst(o) || 'advies'}</span></div><span class="mono ${o.status === 'uitgevoerd' ? '' : 'dn'}" style="font-size:12px">${o.status === 'uitgevoerd' ? (o.resultaat?.gemPrijs ? prijs(o.resultaat.gemPrijs) : '✓') : esc(o.status)}</span></div>`).join('') || '<div class="card-b mut">Nog geen orders.</div>'}
@@ -535,12 +536,12 @@ function echtKortKaart() {
 // Proefcijfers van het nepgeld: AI-kosten, trades, gemiste kansen, voorspeller
 const voorspellerPauze = () => { const d = (D.dagen || [])[0]?.datum; return !d || Date.now() - new Date(d) > 2 * 86400e3; };
 function nepStatKaart() {
-  const k = D.state?.kosten, budget = k?.budget || 20;
+  const k = D.state?.kosten, budget = k?.budget || 5;
   const week = (D.trades || []).filter(t => Date.now() - new Date(t.t) < 7 * 86400e3).length;
   const g = D.ideeen;
   const vak = (waarde, label, cls = '') => `<div class="ns-vak"><b class="${cls}">${waarde}</b><span>${label}</span></div>`;
   return `<div class="card"><div class="card-b ns">
-    ${vak(k ? '€' + nf(k.eur) : '–', `AI van €${budget}`, k && k.eur >= (budget - (k.reserve ?? 2)) * 0.7 ? 'dn' : '')}
+    ${vak(k ? '€' + nf(k.eur) : '–', `AI van €${budget}`, k && k.eur >= (budget - (k.reserve ?? 1)) * 0.7 ? 'dn' : '')}
     ${vak(week, `trade${week === 1 ? '' : 's'} deze week`)}
     ${vak(g ? `${g.filter(x => x.goed).length}/${g.length}` : '–', g ? 'gemist, toch goed' : 'gemist: nog niet gemeten')}
   </div>${voorspellerPauze() ? `<div class="ns-pauze">Voorspeller staat op pauze: hij was niet beter dan gewoon de trend volgen.</div>` : ''}</div>`;
@@ -588,7 +589,7 @@ function renderMeer() {
     ${rij('#markt', 'Markt', 'Koersen van alle munten en aandelen')}
     ${rij('#traders', 'Traders', 'De 10 traders: hoe vaak ze gelijk hebben')}
     ${rij('#voorspel', 'Voorspel', voorspellerPauze() ? 'Staat op pauze' : 'De dagvoorspelling')}
-    ${rij('#bronnen', 'Bronnen en kosten', k ? `AI deze maand: €${nf(k.eur)} van €${k.budget || 20}` : 'Werken alle bronnen?')}
+    ${rij('#bronnen', 'Bronnen en kosten', k ? `AI deze maand: €${nf(k.eur)} van €${k.budget || 5}` : 'Werken alle bronnen?')}
     ${rij('#zaal', 'De zaal in 3D', 'Kijk mee met het debat')}
   </div>`;
 }
@@ -663,7 +664,7 @@ function updateMini(s) {
     return `<div class="seat ${cls}" style="left:${x - 23}px;top:${y - 23}px"><div class="ring"><img src="${avatarUrl(t.look, { size: 64 })}" alt=""></div><span class="nm">${vz ? 'Voorzitter' : esc(t.name)}</span></div>`;
   }).join('');
   const p = s.uitslag?.bedrag && s.voorstel ? { ...s.voorstel, bedrag: s.uitslag.bedrag } : s.voorstel;
-  const podium = `<div class="podium"><span class="eyebrow">${s.fase === 'uitslag' ? 'Uitslag' : 'Op tafel'}</span><b>${p ? `${esc(actieW(p.actie, 0))} ${eur(p.bedrag, 0)} ${esc(p.asset)}` : 'Analyse…'}</b>${s.fase === 'stemming' || s.fase === 'uitslag' ? `<span style="font-size:12px"><b class="up" style="display:inline;font-size:12px">${s.voor} voor</b> · <span style="color:#C2410C">${s.tegen} tegen</span></span>` : ''}</div>`;
+  const podium = `<div class="podium"><span class="eyebrow">${s.fase === 'uitslag' ? 'Uitslag' : 'Op tafel'}</span><b>${p ? `${esc(actieW(p.actie, 0))} ${eur(p.bedrag, 0)} ${esc(p.asset)}` : isBezig() ? 'Analyse…' : D.round?.status === 'fout' ? 'Afgebroken' : 'Geen voorstel'}</b>${p && (s.fase === 'stemming' || s.fase === 'uitslag') ? `<span style="font-size:12px"><b class="up" style="display:inline;font-size:12px">${s.voor} voor</b> · <span style="color:#C2410C">${s.tegen} tegen</span></span>` : ''}</div>`;
   let bubble = '';
   const sp = pos.find(q => q.t.id === s.spreker);
   if (sp && s.tekst) {
@@ -1212,12 +1213,12 @@ function bronLamp(b, s) {
   return { kleur: 'groen', tekst: 'Actief' };
 }
 // Kostenmeter: wat kost elk onderdeel, en hoeveel is dat van het actief deel van je echte geld?
-const ONDERDEEL_NAAM = { verkenner: 'Verkenner', debat: 'Voorstellen en debat', stemmen: 'Stemmen', advies: 'Jouw advies', uitleg: 'Uitleg', voorspeller: 'Voorspeller', overig: 'Overig' };
+const ONDERDEEL_NAAM = { verkenner: 'Verkenner', debat: 'Voorstellen en debat', stemmen: 'Stemmen', advies: 'Jouw advies', spaarpot: 'Spaarpot kiezen', uitleg: 'Uitleg', leren: 'Leren', voorspeller: 'Voorspeller', overig: 'Overig' };
 function kostenPerOnderdeel(k) {
   const per = Object.entries(k.onderdelen || {}).filter(([, usd]) => usd > 0).sort((a, b) => b[1] - a[1]);
   const koers = k.usdEur || 0.93, max = Math.max(...per.map(([, u]) => u), 1e-9);
   let deel = '';
-  if (echtAan()) { const s = echtStand(), actief = echtDelen(s).find(d => d.naam === 'Actief deel').val, ruimte = s.waarde * 0.30; deel = `<p class="mut" style="font-size:12px;margin-top:8px">Dat is ${pct(k.eur / ruimte, 1).replace('+', '')} van de ruimte voor je actief deel (30% = ${eur(ruimte, 0)})${actief > 0 ? ` en ${pct(k.eur / actief, 1).replace('+', '')} van wat er nu actief in staat (${eur(actief, 0)})` : ''}.</p>`; }
+  if (echtAan()) { const s = echtStand(), actief = echtDelen(s).find(d => d.naam === 'Kansen').val, ruimte = s.waarde * 0.40; deel = `<p class="mut" style="font-size:12px;margin-top:8px">Dat is ${pct(k.eur / ruimte, 1).replace('+', '')} van de ruimte voor je actief deel (30% = ${eur(ruimte, 0)})${actief > 0 ? ` en ${pct(k.eur / actief, 1).replace('+', '')} van wat er nu actief in staat (${eur(actief, 0)})` : ''}.</p>`; }
   return per.length ? `<div class="ko-lijst">${per.map(([o, usd]) => `<div class="ko-rij"><span>${ONDERDEEL_NAAM[o] || esc(o)}</span><i><u style="width:${usd / max * 100}%"></u></i><b>€${nf(usd * koers)}</b></div>`).join('')}</div>${deel}` : deel;
 }
 function renderBronnen() {
@@ -1228,15 +1229,15 @@ function renderBronnen() {
   const groepen = [...new Set(BRONNEN_LIJST.map(b => b.groep))];
   const laatst = Object.values(st).map(s => s?.t).filter(Boolean).sort().at(-1);
   const ELK = { '5min': 'elke 5 min', uur: 'elk uur', zitting: 'bij elke zitting (7 per dag)', dag: 'dagelijks' };
-  const k = D.state?.kosten, kostPct = k ? Math.min(1, k.eur / (k.budget || 20)) : 0;
+  const k = D.state?.kosten, kostPct = k ? Math.min(1, k.eur / (k.budget || 5)) : 0;
   $('#v-bronnen').innerHTML = `
   <h2 class="pagetitle">Bronnen</h2>
   <div id="meldKaart">${meldingenKaart()}</div>
   ${k ? `<div class="card"><div class="card-h"><h2>AI-kosten deze maand</h2><span class="chip ${kostPct >= 0.7 ? 'dn' : ''}">${kostPct >= 0.7 ? 'spaarstand' : 'normaal'}</span></div>
-        <div class="card-b"><div class="kosten"><b>€${nf(k.eur)}</b><span class="mut">van €${k.budget || 20}</span></div>
+        <div class="card-b"><div class="kosten"><b>€${nf(k.eur)}</b><span class="mut">van €${k.budget || 5}</span></div>
         <div class="kbar"><i style="width:${kostPct * 100}%;background:${kostPct >= 0.9 ? 'var(--red)' : kostPct >= 0.7 ? 'var(--gold)' : 'var(--iris)'}"></i><s style="left:70%"></s></div>
         ${kostenPerOnderdeel(k)}
-        <p class="mut" style="font-size:12px;margin-top:8px">Bij €${(k.budget || 20) - (k.reserve ?? 2)} stoppen de zittingen tot volgende maand; de laatste €${k.reserve ?? 2} blijft over voor jouw adviesvragen. Bij €${k.budget || 20} stopt alles.</p>
+        <p class="mut" style="font-size:12px;margin-top:8px">Bij €${(k.budget || 5) - (k.reserve ?? 1)} stoppen de zittingen tot volgende maand; de laatste €${k.reserve ?? 1} blijft over voor jouw adviesvragen. Bij €${k.budget || 5} stopt alles.</p>
         ${D.state?.herhaald?.aantal && D.state.herhaald.maand === new Date().toISOString().slice(0, 7) ? `<p class="mut" style="font-size:12px;margin-top:6px">♻ Deze maand ${D.state.herhaald.aantal} keer een herhaald voorstel overgeslagen (kort geleden al afgewezen, niets veranderd): ± €${nf(D.state.herhaald.aantal * 0.045)} bespaard.</p>` : ''}</div></div>` : ''}
   <div class="card bronsamen"><div class="card-b">
     <div class="bs-top"><div class="bs-groot"><b style="${tel('groen') ? '' : 'color:var(--mut)'}">${tel('groen')}</b><span>van de ${rijen.length} actief</span></div>
@@ -1264,7 +1265,7 @@ const RISICO = [['voorzichtig', 'Voorzichtig', 'liever weinig schommeling'], ['g
 const HORIZON = ['minder dan 1 jaar', '1-3 jaar', '3-5 jaar', '5+ jaar'];
 const advOpen = () => (A?.adviezen || []).some(a => a.status === 'wacht' || a.status === 'bezig') || (A?.opdrachten || []).some(o => o.status === 'akkoord' || o.status === 'bezig');
 const tijdNL = t => new Date(t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
-const herkomst = o => o.soort === 'kern' ? `${esc(o.bron || 'Kern')} · volgens plan: ${o.asset === 'BTC' ? '50%' : '20%'} van je geld in ${o.asset === 'BTC' ? 'Bitcoin' : 'Ethereum'}` : o.soort === 'actief' ? `${esc(o.bron || 'Parlement')} · actief deel` : o.bron ? esc(o.bron) : '';
+const herkomst = o => o.soort === 'kern' ? `${esc(o.bron || 'Spaarpot')} · spaarpot${spaarpot()[o.asset] ? `: doel ${Math.round(spaarpot()[o.asset] * 100)}% van je geld in ${esc(o.asset)}` : ''}` : o.soort === 'actief' ? `${esc(o.bron || 'Parlement')} · kans` : o.bron ? esc(o.bron) : '';
 const sigTekst = x => typeof x === 'string' ? x : x?.tekst || '';
 const opdrWat = o => o.kant === 'koop' ? `Koop ${eur(o.bedrag, 0)} ${o.asset}` : o.alles ? `Verkoop al je ${o.asset}` : `Verkoop ${eur(o.bedrag, 0)} ${o.asset}`;
 function opdrachtBlok(o) {
@@ -1273,7 +1274,7 @@ function opdrachtBlok(o) {
   const r = o.resultaat || {};
   const regel = (cls, tekst) => `<div class="adv-opdr ${cls}"><div>${tekst}</div></div>`;
   if (o.status === 'voorstel' && !verlopen) return `<div class="adv-opdr open">
-    <div><b>${esc(opdrWat(o))}</b>${herkomst(o) ? `<span class="adv-opdr-bron">${herkomst(o)}</span>` : ''}<span>op Bitvavo · market-order · knop geldig tot ${tijdNL(o.geldig_tot)}</span>${o.stop || o.doel ? `<span>${o.stop ? `stop-loss ${prijs(o.stop)} (staat daarna echt op Bitvavo)` : ''}${o.stop && o.doel ? ' · ' : ''}${o.doel ? `doel ${prijs(o.doel)}` : ''}</span>` : ''}${o.signalen?.length ? `<span class="mut">Signalen: ${o.signalen.map(x => esc(sigTekst(x))).join(' · ')}</span>` : ''}${o.reden ? `<span class="mut">${esc(o.reden)}</span>` : ''}</div>
+    <div><b>${esc(opdrWat(o))}</b>${herkomst(o) ? `<span class="adv-opdr-bron">${herkomst(o)}</span>` : ''}<span>op Bitvavo · market-order · knop geldig tot ${tijdNL(o.geldig_tot)}</span>${o.stop ? `<span>verkoopgrens ${prijs(o.stop)}: verkoopt vanzelf als hij zover zakt; stijgt hij, dan schuift de grens mee (hoort bij je ja)</span>` : ''}${o.signalen?.length ? `<span class="mut">Signalen: ${o.signalen.map(x => esc(sigTekst(x))).join(' · ')}</span>` : ''}${o.reden ? `<span class="mut">${esc(o.reden)}</span>` : ''}</div>
     <div class="adv-opdr-knop"><button type="button" class="nee" data-opdr="${o.id}" data-ja="0">Afwijzen</button><button type="button" class="ja" data-opdr="${o.id}" data-ja="1" data-wat="${esc(opdrWat(o))}">Uitvoeren</button></div></div>`;
   if (verlopen || o.status === 'verlopen') return regel('mut', `${esc(opdrWat(o))}: verlopen. Vraag opnieuw advies als je het nog wilt.`);
   if (o.status === 'vervangen') return regel('mut', `${esc(opdrWat(o))}: vervangen door een nieuwer advies.`);

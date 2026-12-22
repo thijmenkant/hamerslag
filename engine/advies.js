@@ -9,14 +9,16 @@
 //   3. seintjes: stop-loss of doel uit een advies geraakt, iets wat je hebt zakt hard,
 //      of het parlement doet een trade met een grote meerderheid → melding (en zo nodig een advies)
 
-import { boekVers, grenzen as kostenGrenzen, maandCode } from './kosten.js';
+import { boekVers, grenzen as kostenGrenzen, maandCode, meter as kostenMeter } from './kosten.js';
 import { ADVIES, CONFIG, beursOpen, vindAsset } from './config.js';
 import { assetsUitVraag } from './vraag.js';
 import { fetchBitvavo } from './sources.js';
 import { heeftBitvavo, bitvavoSaldo, bitvavoGeschiedenis, kostprijzen, nettoInleg } from './bitvavo.js';
 import { meld } from './bronstatus.js';
 import { maakVoorstellen, voerUit, grenzen, naControle, magUitvoeren } from './uitvoeren.js';
-import { kernCheck, echtBijhouden } from './echtgeld.js';
+import { echtBijhouden } from './echtgeld.js';
+import { kiesSpaarpot, instapCheck, maandCheck } from './spaarpot.js';
+import { schuifGrenzen, ernstigNieuws } from './verkoopgrens.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const r2 = v => Math.round(v * 100) / 100;
@@ -65,9 +67,11 @@ export async function verversBezit({ db, nu = new Date(), prijzenBitvavo = fetch
   });
   const posities = [...bitvavo.posities, ...handmatig].sort((a, b) => (b.waarde || 0) - (a.waarde || 0));
   const belegd = posities.reduce((a, p) => a + (p.waarde || 0), 0);
-  const data = { ...oud, t: nu.toISOString(), bitvavo, handmatig, posities, belegd: r2(belegd), totaal: r2(belegd + (bitvavo.eur || 0)), prijzen: { BTC: prijsVan('BTC'), ETH: prijsVan('ETH') } };
+  // koersen van Bitcoin (de maatstaf) en de spaarpot-munten
+  const prijzen = Object.fromEntries([...new Set(['BTC', 'ETH', ...Object.keys(oud.spaarpot?.munten || {})])].map(s => [s, prijsVan(s)]));
+  const data = { ...oud, t: nu.toISOString(), bitvavo, handmatig, posities, belegd: r2(belegd), totaal: r2(belegd + (bitvavo.eur || 0)), prijzen };
   await db.zetMijnBezit(data);
-  return { data, profiel };
+  return { data, profiel, markt, bv };
 }
 
 // ---------- 2. Advies ----------
@@ -176,7 +180,7 @@ const boekKosten = (db, usd, nu) => boekVers(db, { advies: usd }, nu);
 export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOpties = {}, ...bezitOpties } = {}) {
   if (!db.laadProfiel) return {};
   const wacht = await db.wachtendeAdviezen();
-  const { data: bezit, profiel } = await verversBezit({ db, nu, ...bezitOpties });
+  const { data: bezit, profiel, markt, bv } = await verversBezit({ db, nu, ...bezitOpties });
   const uit = { beantwoord: [], seintjes: [], orders: [], voorstellen: [] };
 
   // Eerst: orders die jij goedkeurde (dat is het meest tijdgevoelig)
@@ -184,19 +188,30 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOptie
     uit.orders = await voerUit({ db, push, bezit, profiel, nu, ...uitvoerOpties });
     if (uit.orders.some(o => o.status === 'uitgevoerd')) await db.zetMijnBezit(bezit);   // aankoopprijzen straks opnieuw uitrekenen
   } catch (e) { log('⚠ uitvoeren mislukt:', e.message); }
-  // Stop-losses op Bitvavo in de gaten houden, en aankopen nakijken na 7 en 30 dagen
+  const staat = await db.loadState().catch(() => null);
+  const budgetOp = staat?.kosten?.maand === maandCode(nu) && kostenGrenzen(staat.kosten).allesDicht;   // de zittingen stoppen eerder: de laatste euro's zijn voor jou
+  // Verkoopgrenzen op Bitvavo in de gaten houden en omhoog schuiven, ernstig nieuws, aankopen nakijken na 7 en 30 dagen
   if (profiel.uitvoeren === true && bezit.bitvavo?.ok) {
     const prijsVan = sym => bezit.posities?.find(p => p.sym === sym)?.prijs ?? bezit.prijzen?.[sym] ?? null;
     try { uit.stops = await naControle({ db, push, nu, prijsVan, ...(uitvoerOpties.status ? { status: uitvoerOpties.status } : {}) }); } catch (e) { log('⚠ nacontrole mislukt:', e.message); }
+    try { uit.grenzen = await schuifGrenzen({ db, push, koersen: bv, nu, ...(uitvoerOpties.verplaats ? { verplaats: uitvoerOpties.verplaats, marktInfo: uitvoerOpties.marktInfo } : {}) }); } catch (e) { log('⚠ verkoopgrenzen mislukt:', e.message); }
+    try { uit.ernstig = await ernstigNieuws({ db, push, bezit, nieuws: await db.recenteKoppen?.(new Date(nu - 6 * 3600e3).toISOString()).catch(() => []) || [], nu }); } catch (e) { log('⚠ ernstig nieuws mislukt:', e.message); }
   }
-  // Echt geld: maatstaf, noodrem, grafiek, weekoverzicht en de kern (Bitcoin/Ethereum volgens plan)
-  if (magUitvoeren(profiel, bezit)) {   // de kern (Bitcoin), de maatstaf, de noodrem en het weekoverzicht: altijd als Uitvoeren aan staat
+  // Echt geld: maatstaf, noodrem, grafiek, weekoverzicht en de spaarpot (kiezen, instapplan, maandcontrole)
+  if (magUitvoeren(profiel, bezit)) {   // draait altijd als Uitvoeren aan staat, ook als het AI-budget op is
     try { Object.assign(uit, await echtBijhouden({ db, push, bezit, profiel, nu })); } catch (e) { log('⚠ echt geld bijhouden mislukt:', e.message); }
-    if (profiel.kern !== false) try { uit.kern = await kernCheck({ db, push, bezit, profiel, nu }); } catch (e) { log('⚠ kern mislukt:', e.message); }
+    // Net een order uitgevoerd? Dan is het saldo van deze check oud: de spaarpot-controles wachten op de volgende check.
+    const saldoOud = (uit.orders || []).some(o => o.status === 'uitgevoerd');
+    if (profiel.kern !== false && !saldoOud) {
+      try {
+        const m = kostenMeter(llm);
+        if (await kiesSpaarpot({ bezit, llm, markt, bv, budgetOp, nu })) await boekVers(db, m(), nu);
+      } catch (e) { log('⚠ spaarpot kiezen mislukt:', e.message); }
+      try { uit.kern = await instapCheck({ db, push, bezit, profiel, prijzen: { ...bezit.prijzen, ...Object.fromEntries(Object.entries(bv || {}).map(([k, v]) => [k, v.prijs])) }, nu }); } catch (e) { log('⚠ instapplan mislukt:', e.message); }
+      try { uit.kern = [...(uit.kern || []), ...await maandCheck({ db, push, bezit, profiel, prijzen: { ...bezit.prijzen, ...Object.fromEntries(Object.entries(bv || {}).map(([k, v]) => [k, v.prijs])) }, nu })]; } catch (e) { log('⚠ maandcontrole mislukt:', e.message); }
+    }
     await db.zetMijnBezit(bezit);
   }
-  const staat = await db.loadState().catch(() => null);
-  const budgetOp = staat?.kosten?.maand === maandCode(nu) && kostenGrenzen(staat.kosten).allesDicht;   // de zittingen stoppen eerder: de laatste euro's zijn voor jou
 
   // Vragen van jou gaan voor
   const sinds24 = new Date(nu - 24 * 3600e3).toISOString();

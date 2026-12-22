@@ -117,8 +117,8 @@ export async function zittingscheck({ db = maakDb(), koersen = alleKoersen, nieu
   const rondes = await db.laatsteRondes();
   const laatste = rondes[0];
   // Een zitting die halverwege stopte (runner weg, time-out) blijft anders eeuwig op 'bezig' staan
-  for (const r of rondes.filter(r => r.status === 'bezig' && (nu - new Date(r.started_at)) / 60000 > 30)) {
-    await db.updateRound(r.id, { status: 'fout', phase: 'fout', error: 'Zitting is halverwege gestopt', finished_at: nu.toISOString() }).catch(() => {});
+  for (const r of rondes.filter(r => r.status === 'bezig' && (nu - new Date(r.started_at)) / 60000 > ZITTING.bezigMaxMin + 5)) {
+    await db.updateRound(r.id, { status: 'fout', phase: 'fout', outcome: 'AFGEBROKEN', error: `Afgebroken: deze zitting liep na ${ZITTING.bezigMaxMin + 5} minuten nog steeds (de computer van GitHub stopte halverwege). Er is niets gekocht of verkocht.`, finished_at: nu.toISOString() }).catch(() => {});
     r.status = 'fout'; log(`uurcheck: zitting ${r.id} hing nog op 'bezig', afgesloten als mislukt`);
   }
   if (forceer) {
@@ -173,7 +173,8 @@ export async function zittingscheck({ db = maakDb(), koersen = alleKoersen, nieu
   // Stap 3: is het tijd voor de vaste zitting van dit blok?
   const blok = zittingsBlok(nu), volgende = volgendeZitting(nu);
   const alGehad = rondes.some(r => isVasteZitting(r) && r.status !== 'bezig' && new Date(r.started_at) >= blok);
-  const budgetOp = !!staat.kosten?.gestopt;
+  // Budget op? De zitting gaat toch door: zonder AI (vangnetten en de verkenner), het debat valt dan vanzelf weg.
+  const budgetOp = false;
   if (alGehad || budgetOp) {
     // Opsparen voor de volgende zitting (dubbele meldingen over hetzelfde onderwerp tellen één keer)
     const op = [...(staat.opgespaard || []), ...redenen.map(zonderNieuws)];

@@ -1,17 +1,19 @@
 // Uitvoeren: een voorstel omzetten in een order op Bitvavo, maar ALLEEN na jouw akkoord in de app.
 //
 //   1. Een voorstel komt van een advies (jouw vraag of een seintje), van het parlement (actief deel)
-//      of van de kern (Bitcoin/Ethereum opbouwen en 1× per maand bijstellen). Het bedrag staat al binnen je grenzen.
+//      of van de spaarpot (instapplan en 1× per maand bijstellen). Het bedrag staat al binnen je grenzen.
 //   2. Jij drukt in de app op Uitvoeren (status 'akkoord') of Afwijzen. De app kan verder niets veranderen.
 //   3. Bij de volgende check (elke ± 5 minuten) controleert de motor alles opnieuw en plaatst de order:
 //      Uitvoeren nog aan? Niet te laat? Koers niet meer dan 3% in je nadeel? Binnen de grenzen per munt,
 //      het actieve deel, de euro-buffer, de noodrem, max per order en per week? Zo niet: geen order, wel een melding.
-//   4. Na een aankoop met een stop-loss zet de motor die stop als echte order op Bitvavo.
+//   4. Na een aankoop van een kans zet de motor de verkoopgrens als echte stop-loss-order op Bitvavo.
+//      Die hoort bij jouw akkoord op de aankoop; daarna schuift hij alleen omhoog (verkoopgrens.js).
 //
 // Hamerslag doet nooit iets zonder jouw tik, handelt alleen crypto tegen euro, en kan nooit iets opnemen.
 
 import crypto from 'node:crypto';
-import { ADVIES, ECHT, maxVoorMunt } from './config.js';
+import { ADVIES, ECHT } from './config.js';
+import { isKern, maxVoorMunt, zetSpaarpot } from './plan.js';
 import { fetchBitvavo } from './sources.js';
 import { bitvavoSaldo, bitvavoMarkt, plaatsOrder, plaatsStopLoss, orderStatus, annuleerOrder } from './bitvavo.js';
 
@@ -22,7 +24,7 @@ const pctTekst = v => `${Math.round(v * 100)}%`;
 const getal = v => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) && n >= 0 ? n : null; };
 const KOOP = ['KOPEN', 'BIJKOPEN'], VERKOOP = ['VERKOPEN', 'DEELS VERKOPEN'];
 export const OPEN = ['voorstel', 'akkoord'];
-export const isKern = sym => sym in ECHT.kern;
+export { isKern };
 
 export function grenzen(profiel = {}) {
   return { perOrder: getal(profiel.maxPerOrder) ?? ADVIES.maxPerOrder, perWeek: getal(profiel.maxPerWeek) ?? ADVIES.maxPerWeek };
@@ -35,6 +37,7 @@ export function standUitBezit(bezit = {}, profiel = {}) {
   const munt = Object.fromEntries(pos.map(p => [p.sym, p.waarde || 0]));
   const vrijEur = bezit.bitvavo?.eur || 0;
   const totaal = vrijEur + pos.reduce((a, p) => a + (p.waarde || 0), 0);
+  zetSpaarpot(bezit.spaarpot?.munten, totaal > 0 ? totaal : Number(profiel.inzet) || null);   // de gekozen spaarpot-munten (zonder keuze: Bitcoin)
   return { basis: totaal > 0 ? totaal : Number(profiel.inzet) || 0, munt, actief: pos.filter(p => !isKern(p.sym)).reduce((a, p) => a + (p.waarde || 0), 0), vrijEur, noodrem: !!bezit.noodrem?.aan };
 }
 function standUitSaldo(s, koersen, noodrem) {
@@ -51,14 +54,16 @@ async function gekochtDezeWeek(db, nu) {
 }
 
 // Hoeveel mag er (nog) gekocht worden, en waarom is het minder dan gevraagd?
-// De kern (Bitcoin/Ethereum volgens plan) telt niet mee voor max per order en per week; de rest geldt altijd.
-export function koopRuimte({ gevraagd, sym, soort, g, gekocht, stand }) {
+// De spaarpot (volgens plan) telt niet mee voor max per order en per week; de rest geldt altijd.
+// ultiem: een ultieme kans mag de euro-buffer tot de helft gebruiken (10% → 5%).
+export function koopRuimte({ gevraagd, sym, soort, g, gekocht, stand, ultiem = false }) {
   if (stand.noodrem) return { bedrag: 0, reden: `de noodrem staat aan (${pctTekst(-ECHT.noodrem)} verlies): er wordt niets gekocht` };
   const opties = [];
   if (soort !== 'kern') opties.push([g.perOrder, `max ${eur(g.perOrder)} per order`], [g.perWeek - gekocht, `max ${eur(g.perWeek)} per week (al ${eur(gekocht)} gekocht)`]);
   opties.push([maxVoorMunt(sym) * stand.basis - (stand.munt[sym] || 0), `max ${pctTekst(maxVoorMunt(sym))} in ${sym} (${eur(maxVoorMunt(sym) * stand.basis)})`]);
   if (!isKern(sym)) opties.push([ECHT.actiefDeel * stand.basis - stand.actief, `het actieve deel is hoogstens ${pctTekst(ECHT.actiefDeel)} (${eur(ECHT.actiefDeel * stand.basis)})`]);
-  opties.push([(stand.vrijEur - ECHT.buffer * stand.basis) * 0.995, `${pctTekst(ECHT.buffer)} blijft als euro-buffer staan (je hebt ${eur(stand.vrijEur)} vrij)`]);
+  const buffer = ultiem ? ECHT.ultiem.buffer : ECHT.buffer;
+  opties.push([(stand.vrijEur - buffer * stand.basis) * 0.995, `${pctTekst(buffer)} blijft als euro-buffer staan (je hebt ${eur(stand.vrijEur)} vrij)`]);
   let bedrag = gevraagd, reden = null;
   for (const [max, r] of opties) if (max < bedrag) { bedrag = max; reden = r; }
   return { bedrag: Math.max(0, Math.floor(bedrag * 100) / 100), reden };
@@ -87,7 +92,7 @@ export async function maakVoorstellen({ db, advies, antwoord, bezit, profiel, nu
       if (!(x.bedrag > 0)) continue;
       const r = koopRuimte({ gevraagd: x.bedrag, sym: x.asset, soort: 'advies', g, gekocht, stand });
       Object.assign(rij, { kant: 'koop', bedrag: r.bedrag, reden: r.reden ? `Verlaagd van ${eur(x.bedrag)}: ${r.reden}.` : null, stop: x.stopLoss && x.stopLoss < prijs ? x.stopLoss : null, doel: x.doel || null });
-      if (r.bedrag < 5) Object.assign(rij, { status: 'geblokkeerd', reden: `Geen order mogelijk: ${r.reden || 'bedrag te klein'}.` });
+      if (r.bedrag < 5) Object.assign(rij, { status: 'geblokkeerd', bedrag: x.bedrag, reden: `Geen order mogelijk: ${r.reden || 'bedrag te klein'}.` });
     } else {
       if (!pos?.waarde) continue;   // niets om te verkopen op Bitvavo
       const alles = x.actie === 'VERKOPEN' || !(x.bedrag > 0) || x.bedrag >= pos.waarde * 0.95;
@@ -177,7 +182,12 @@ export async function voerUit({ db, push, bezit, profiel, nu = new Date(), saldo
     // Stop-loss als echte order (alleen bij een aankoop met een stop)
     if (o.kant === 'koop' && o.stop > 0 && o.stop < prijsNu && r.aantal > 0) {
       const aantal = r.aantal - (String(r.kostenMunt || '').toUpperCase() === o.asset ? r.kosten : 0);
-      try { resultaat.stopOrder = { ...(await stopOrder({ markt: o.markt, aantal, stop: Number(o.stop), info, clientOrderId: crypto.randomUUID(), operatorId: ADVIES.operatorId })), status: 'open' }; }
+      try {
+        resultaat.stopOrder = { ...(await stopOrder({ markt: o.markt, aantal, stop: Number(o.stop), info, clientOrderId: crypto.randomUUID(), operatorId: ADVIES.operatorId })), status: 'open' };
+        // De verkoopgrens schuift mee: onthoud de afstand (10% of 15%) en de hoogste koers sinds de aankoop
+        resultaat.afstand = Math.round((1 - Number(o.stop) / Number(o.prijs)) * 1e4) / 1e4;
+        resultaat.hoogste = Math.max(prijsNu, r.gemPrijs || 0);
+      }
       catch (e) { resultaat.stopFout = e.message; log('⚠ stop-loss zetten mislukt:', e.message); }
     }
     // Deels verkocht? Zet de stop terug op wat er over is.
@@ -189,7 +199,7 @@ export async function voerUit({ db, push, bezit, profiel, nu = new Date(), saldo
       } catch (e) { resultaat.stopFout = e.message; }
     }
     const per = r.gemPrijs ? ` (${eur(r.gemPrijs)} per stuk)` : '';
-    const tekst = `${stuks(r.aantal)} ${o.asset} ${o.kant === 'koop' ? 'gekocht' : 'verkocht'} voor ${eur(r.eur)}${per}.${resultaat.stopOrder ? ` Stop-loss staat op Bitvavo op ${eur(resultaat.stopOrder.stop)}.` : ''}${resultaat.stopFout ? ` Let op: de stop-loss kon niet gezet worden (${resultaat.stopFout}). Zet hem zelf in de Bitvavo-app.` : ''}`;
+    const tekst = `${stuks(r.aantal)} ${o.asset} ${o.kant === 'koop' ? 'gekocht' : 'verkocht'} voor ${eur(r.eur)}${per}.${resultaat.stopOrder ? ` Verkoopgrens staat op ${eur(resultaat.stopOrder.stop)}: hij verkoopt vanzelf als ${o.asset} ${Math.round((resultaat.afstand || 0) * 100)}% onder zijn hoogste koers zakt. Stijgt hij, dan schuift de grens mee.` : ''}${resultaat.stopFout ? ` Let op: de verkoopgrens kon niet gezet worden (${resultaat.stopFout}). Zet zelf een stop-loss in de Bitvavo-app.` : ''}`;
     await zet(o, { status: 'uitgevoerd', resultaat, uitgevoerd_at: nu.toISOString(), reden: null }, { titel: `${o.kant === 'koop' ? 'Gekocht' : 'Verkocht'}: ${o.asset}`, tekst });
     log(`ORDER ${o.markt} ${o.kant}: ${tekst}`);
     if (o.kant === 'koop') {
@@ -221,7 +231,7 @@ export async function naControle({ db, push, nu = new Date(), prijsVan = () => n
         if (st.status === 'filled') {
           res.stopOrder = { ...res.stopOrder, status: 'uitgevoerd', eur: st.eur, gemPrijs: st.gemPrijs, t: nu.toISOString() }; veranderd = true;
           const winst = res.eur ? st.eur - res.eur : null;
-          await push?.({ titel: `Stop-loss uitgevoerd: ${o.asset}`, tekst: `${stuks(st.aantal)} ${o.asset} verkocht voor ${eur(st.eur)}${winst != null ? ` (${winst >= 0 ? '+' : '−'}${eur(Math.abs(winst))} t.o.v. de aankoop)` : ''}. Zo bleef het verlies beperkt.`, url: './#advies', prio: 4, db });
+          await push?.({ titel: `Verkoopgrens geraakt: ${o.asset} verkocht`, tekst: `${stuks(st.aantal)} ${o.asset} vanzelf verkocht voor ${eur(st.eur)}${winst != null ? ` (${winst >= 0 ? '+' : '−'}${eur(Math.abs(winst))} t.o.v. de aankoop)` : ''}. ${winst != null && winst >= 0 ? 'De grens was meegeschoven, dus de winst is binnen.' : 'Zo bleef het verlies beperkt.'}`, url: './#advies', prio: 4, db });
           uit.push({ id: o.id, stop: 'uitgevoerd' });
         } else if (['canceled', 'expired'].includes(st.status)) { res.stopOrder = { ...res.stopOrder, status: 'geannuleerd' }; veranderd = true; }
       } catch (e) { log('⚠ stop-status opvragen mislukt:', e.message); }

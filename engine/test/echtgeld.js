@@ -1,33 +1,68 @@
-// Test: het parlement belegt echt geld (plan: kern + actief deel + buffer). Signalen, risicobewaker, kern,
-// maatstaf, noodrem, weekoverzicht, en een hele zitting die eindigt in een voorstel voor jou (niet in een trade).
+// Test: Hamerslag beheert echt geld (plan: spaarpot 50% + kansen ≤ 40% + euro ≥ 10%).
+// Signalen, spaarpot kiezen, instapplan (storting €500 en €2.000), maandcontrole, risicobewaker, bedrag per kans,
+// verkoopgrens (alleen omhoog), ernstig nieuws, noodrem (−25%), ultieme kans, nooit een order zonder akkoord,
+// en een hele zitting die eindigt in een voorstel voor jou (niet in een trade).
 //   node test/echtgeld.js
 import assert from 'node:assert/strict';
 import { geheugenDb } from '../db.js';
-import { signalen, risicobewaker, kernCheck, echtBijhouden, stemmenNodigEcht, nlTijd } from '../echtgeld.js';
-import { standUitBezit, voerUit } from '../uitvoeren.js';
+import { ECHT } from '../config.js';
+import { signalen, risicobewaker, echtBijhouden, stemmenNodigEcht, nlTijd, parlementOpdracht, kansBedrag, grensAfstand, isUltiem } from '../echtgeld.js';
+import { standUitBezit, voerUit, koopRuimte } from '../uitvoeren.js';
+import { geldigeVerdeling, zetSpaarpot } from '../plan.js';
+import { kandidaten, kiesSpaarpot, maakStappen, inlegVan } from '../spaarpot.js';
+import { nieuweGrens, schuifGrenzen, ernstigNieuws, isErnstig } from '../verkoopgrens.js';
 import { adviesCheck } from '../advies.js';
 import { ronde } from '../run.js';
 
 const nu = new Date('2026-12-22T10:00:00Z');   // dinsdag
 const na = min => new Date(nu.getTime() + min * 60e3);
+const dag = d => na(d * 24 * 60);
 const meldingen = [];
 const push = async m => { meldingen.push(m); return true; };
+const INBRENG = 39.46;   // ADA €39,44 + LUNA2 €0,02: telt als inleg
 
-// ---------- signalen ----------
+// ---------- signalen: 4 (de dagvoorspelling telt niet mee zolang de voorspeller op pauze staat) ----------
 {
   const markt = { SOL: { symbol: 'SOL', name: 'Solana', rsi: 30, trend: 'dalend', chg7d: -0.08 } };
   const s = signalen({ asset: 'SOL', richting: 'op', markt, angst: { waarde: 18 }, nieuws: [], voorspellingen: [], nu });
   assert.deepEqual(s.map(x => x.id), ['rsi', 'stemming'], 'RSI 30 + extreme angst = 2 signalen om te kopen');
   const s2 = signalen({ asset: 'SOL', richting: 'op', markt: { SOL: { rsi: 50, trend: 'stijgend', chg7d: 0.05 } }, angst: { waarde: 50 }, nieuws: [{ titel: 'Solana ETF approved', belang: 6, tijd: nu.toISOString(), assets: ['SOL'] }], voorspellingen: [{ asset: 'SOL', richting: 'OP', kans: 64, basiskans: 52, tot: na(60 * 48).toISOString() }], nu });
-  assert.deepEqual(s2.map(x => x.id), ['trend', 'nieuws', 'voorspelling']);
+  assert.deepEqual(s2.map(x => x.id), ['trend', 'nieuws'], 'de dagvoorspelling telt niet mee (pauze)');
   const s3 = signalen({ asset: 'SOL', richting: 'neer', markt: { SOL: { rsi: 78 } }, dag: { boven50: false, rsi: 76 }, angst: { waarde: 80 }, nu });
   assert.deepEqual(s3.map(x => x.id), ['trend', 'rsi', 'stemming']);
   assert.equal(nlTijd(new Date('2026-12-27T09:30:00Z')).weekdag, 0); assert.equal(nlTijd(new Date('2026-12-27T09:30:00Z')).uur, 10);
 }
 
-// ---------- opzet: €3.000 op Bitvavo, plan aan ----------
-const PRIJS = { BTC: 80000, ETH: 3000, SOL: 100, DOGE: 0.2 };
-function opzet({ eur = 3000, posities = [] } = {}) {
+// ---------- spaarpot: welke munten mogen erin, en de verdeling klopt altijd met de regels ----------
+{
+  const markt = {
+    BTC: { symbol: 'BTC', kind: 'crypto', rank: 1 }, ETH: { symbol: 'ETH', kind: 'crypto', rank: 2 }, USDT: { symbol: 'USDT', kind: 'crypto', rank: 3 },
+    SOL: { symbol: 'SOL', kind: 'crypto', rank: 6 }, SUI: { symbol: 'SUI', kind: 'crypto', rank: 9 }, ADA: { symbol: 'ADA', kind: 'crypto', rank: 10 },
+    LINK: { symbol: 'LINK', kind: 'crypto', rank: 14 }, XRP: { symbol: 'XRP', kind: 'crypto', rank: 4 }, SPY: { symbol: 'SPY', kind: 'etf', rank: 1 },
+  };
+  const bv = { BTC: { volume: 5e7 }, ETH: { volume: 2e7 }, USDT: { volume: 9e7 }, SOL: { volume: 8e6 }, SUI: { volume: 3e6 }, ADA: { volume: 4e6 }, LINK: { volume: 2e6 }, XRP: { volume: 5e5 } };
+  const k = kandidaten({ markt, bv, nu }).map(x => x.sym);
+  assert.deepEqual(k, ['BTC', 'ETH', 'SOL', 'ADA'], 'geen stablecoin, SUI te jong, LINK buiten de top 10, XRP te weinig handel op Bitvavo');
+  // de verdeling: Bitcoin minstens de helft, hooguit 3 andere, elk minstens 10%
+  assert.deepEqual(geldigeVerdeling({ BTC: 0.2, ETH: 0.4, SOL: 0.3, ADA: 0.2, DOGE: 0.1 }), { BTC: 0.5, ETH: 0.22, SOL: 0.17, ADA: 0.11 }, 'samen te veel: naar verhouding kleiner, DOGE (4e andere munt) valt af');
+  assert.deepEqual(geldigeVerdeling({ BTC: 0.9, ETH: 0.05 }), { BTC: 1 }, 'onder 10%: weg');
+  assert.deepEqual(geldigeVerdeling({ BTC: 0.6, ETH: 0.4 }, 500), { BTC: 0.6, ETH: 0.4 }, '€500: ETH-doel €100, groot genoeg');
+  assert.deepEqual(geldigeVerdeling({ BTC: 0.8, ETH: 0.2 }, 400), { BTC: 1 }, '€400: ETH-doel €40, te klein om te kopen');
+  // kiezen met Haiku: alleen kandidaten, met uitleg; zonder AI blijft de vorige keuze
+  const bezit = {};
+  const llm = { verbruik: { usd: 0 }, async vraagJson(p) { assert.match(p, /SPAARPOT/); return { munten: { BTC: 0.6, ETH: 0.25, PEPE: 0.15 }, waarom: 'Bitcoin als basis, Ethereum ernaast.', perMunt: { ETH: 'De grootste munt na Bitcoin.' } }; } };
+  await kiesSpaarpot({ bezit, llm, markt, bv, nu });
+  assert.deepEqual(bezit.spaarpot.munten, { BTC: 0.75, ETH: 0.25 }, 'PEPE is geen kandidaat: valt weg');
+  assert.match(bezit.spaarpot.waarom, /Bitcoin als basis/);
+  assert.equal(await kiesSpaarpot({ bezit, llm, markt, bv, nu: na(60) }), null, 'maar 1× per maand');
+  await kiesSpaarpot({ bezit, llm, markt, bv, budgetOp: true, nu: new Date('2027-01-01T10:00:00Z') });
+  assert.deepEqual(bezit.spaarpot.munten, { BTC: 0.75, ETH: 0.25 }, 'budget op: de vorige keuze blijft');
+  zetSpaarpot({ BTC: 1 });
+}
+
+// ---------- opzet: Bitvavo met een storting ----------
+const PRIJS = { BTC: 80000, ETH: 3000, SOL: 100, DOGE: 0.2, ADA: 0.8 };
+function opzet({ eur = 3000, posities = [], storting = eur } = {}) {
   const db = geheugenDb();
   db.data.market.push(
     { symbol: 'BTC', name: 'Bitcoin', kind: 'crypto', price: PRIJS.BTC, rank: 1 }, { symbol: 'ETH', name: 'Ethereum', kind: 'crypto', price: PRIJS.ETH, rank: 2 },
@@ -35,92 +70,231 @@ function opzet({ eur = 3000, posities = [] } = {}) {
     { symbol: 'SPY', name: 'S&P 500', kind: 'etf', price: 600 });
   db.data.state = { cash: 1000, positions: {}, kosten: { maand: '2026-12', usd: 0, eur: 0, usdEur: 0.93 } };
   db.data.profiel = { inzet: 3000, risico: 'gemiddeld', uitvoeren: true, parlement: true, maxPerOrder: 500, maxPerWeek: 1000 };
-  const saldo = [{ sym: 'EUR', aantal: eur, vrij: eur }, ...posities.map(([sym, aantal]) => ({ sym, aantal, vrij: aantal }))];
-  return { db, saldo };
+  const ref = { db, saldo: [{ sym: 'EUR', aantal: eur, vrij: eur }, ...posities.map(([sym, aantal]) => ({ sym, aantal, vrij: aantal }))], storting };
+  return ref;
 }
-const opties = (saldoRef, extra = {}) => ({
-  metBitvavo: true, prijzenBitvavo: async () => Object.fromEntries(Object.entries(PRIJS).map(([k, p]) => [k, { prijs: p, chg24h: 0 }])),
-  saldo: async () => saldoRef.saldo, geschiedenis: async () => [{ type: 'deposit', receivedCurrency: 'EUR', receivedAmount: '3000', executedAt: '2026-12-21' }],
-  uitvoerOpties: { saldo: async () => saldoRef.saldo, prijzen: async () => Object.fromEntries(Object.entries(PRIJS).map(([k, p]) => [k, { prijs: p }])), marktInfo: async () => ({ status: 'trading', minEur: 5, aantalDecimalen: 6, eurDecimalen: 2, tick: 1 }),
-    plaats: async o => { geplaatst.push(o); return { orderId: 'x', status: 'filled', aantal: o.eur / PRIJS[o.markt.split('-')[0]], eur: o.eur, gemPrijs: PRIJS[o.markt.split('-')[0]], kosten: o.eur * 0.0025, kostenMunt: 'EUR' }; },
-    stopOrder: async o => { stops.push(o); return { orderId: 'stop', aantal: o.aantal, stop: o.stop }; }, status: async () => ({ status: 'new' }), ...extra },
-});
 const geplaatst = [], stops = [];
+const opties = (ref, extra = {}) => ({
+  metBitvavo: true, prijzenBitvavo: async () => Object.fromEntries(Object.entries(PRIJS).map(([k, p]) => [k, { prijs: p, chg24h: 0, volume: 5e6 }])),
+  saldo: async () => ref.saldo, geschiedenis: async () => [{ type: 'deposit', receivedCurrency: 'EUR', receivedAmount: String(ref.storting), executedAt: '2026-12-21' }],
+  uitvoerOpties: { saldo: async () => ref.saldo, prijzen: async () => Object.fromEntries(Object.entries(PRIJS).map(([k, p]) => [k, { prijs: p }])), marktInfo: async () => ({ status: 'trading', minEur: 5, aantalDecimalen: 6, eurDecimalen: 2, tick: 0.01 }),
+    plaats: async o => { geplaatst.push(o); const p = PRIJS[o.markt.split('-')[0]]; return { orderId: 'x' + geplaatst.length, status: 'filled', aantal: o.eur / p, eur: o.eur, gemPrijs: p, kosten: o.eur * 0.0025, kostenMunt: 'EUR' }; },
+    stopOrder: async o => { stops.push(o); return { orderId: 'stop' + stops.length, aantal: o.aantal, stop: o.stop }; }, status: async () => ({ status: 'new' }), ...extra },
+});
 const llmNiets = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('geen AI nodig'); } };
+const check = (ref, t) => adviesCheck({ db: ref.db, llm: llmNiets, push, nu: t, ...opties(ref) });
+const kern = db => db.data.opdrachten.filter(o => o.soort === 'kern');
+const tik = (db, o, t) => Object.assign(o, { status: 'akkoord', akkoord_at: t.toISOString() });
+// na een uitgevoerde aankoop: euro eraf, munt erbij (zoals Bitvavo)
+const verwerk = (ref, o) => { const e = ref.saldo.find(x => x.sym === 'EUR'); e.aantal -= o.bedrag; e.vrij -= o.bedrag; const m = ref.saldo.find(x => x.sym === o.asset); const n = o.bedrag / PRIJS[o.asset]; if (m) { m.aantal += n; m.vrij += n; } else ref.saldo.push({ sym: o.asset, aantal: n, vrij: n }); };
 
-// ---------- kern: alleen Bitcoin, meteen opbouwen (50% = €1.500), ook boven max per order; geen Ethereum ----------
+// ---------- VERPLICHT: storting van €500 → spaarpot €250 in 4 stapjes over 3 weken ----------
 {
-  const ref = opzet();
-  const { db } = ref;
-  const r = await adviesCheck({ db, llm: llmNiets, push, nu, ...opties(ref) });
-  const kern = db.data.opdrachten.filter(o => o.soort === 'kern');
-  assert.deepEqual(kern.map(o => [o.asset, o.kant, o.bedrag]), [['BTC', 'koop', 1500]]);
-  assert.equal(r.kern.length, 1);
-  assert.ok(meldingen.some(m => m.titel === 'Kern opbouwen' && m.tekst.includes('koop €1.500 BTC')));
-  // maatstaf gestart op de inleg uit de geschiedenis (€3.000), grafiekpunt gezet
-  const b = db.data.mijnBezit;
-  assert.equal(b.maatstaf.inleg, 3000); assert.ok(Math.abs(b.maatstaf.units.BTC - 3000 / 80000) < 1e-12); assert.deepEqual(Object.keys(b.maatstaf.units), ['BTC'], 'maatstaf = alles in Bitcoin');
-  assert.equal(b.grafiek.length, 1); assert.equal(b.grafiek[0].value, 3000); assert.equal(b.grafiek[0].bench, 3000);
-  assert.equal(db.data.snapshots.length, 0, 'de grafiek van je echte geld staat apart (snapshots = nepgeld)');
-  // 5 minuten later: geen dubbele voorstellen
-  await adviesCheck({ db, llm: llmNiets, push, nu: na(5), ...opties(ref) });
-  assert.equal(db.data.opdrachten.length, 1);
-  // jij tikt → €1.500 BTC wordt gekocht (kern telt niet mee voor max €500 per order)
-  for (const o of kern) Object.assign(o, { status: 'akkoord', akkoord_at: na(6).toISOString() });
-  await adviesCheck({ db, llm: llmNiets, push, nu: na(10), ...opties(ref) });
-  assert.deepEqual(geplaatst.map(o => [o.markt, o.eur]), [['BTC-EUR', 1500]]);
-  assert.equal(stops.length, 0, 'de kern krijgt geen stop-loss');
-  // de maand erna: BTC is hard gestegen (55% van het totaal) → bijstellen = deels verkopen
-  const ref2 = opzet({ eur: 1350, posities: [['BTC', 0.03], ['ETH', 0.2]] });   // BTC €2.400, ETH €600, euro €1.350 → totaal €4.350
-  ref2.db.data.mijnBezit = { kern: { maandBTC: '2026-12', maandETH: '2026-12' } };
-  await adviesCheck({ db: ref2.db, llm: llmNiets, push, nu: new Date('2027-01-02T10:00:00Z'), ...opties(ref2) });
-  const bij = ref2.db.data.opdrachten.filter(o => o.soort === 'kern');
-  assert.deepEqual(bij.map(o => [o.asset, o.kant, o.bedrag]), [['BTC', 'verkoop', 225]], 'BTC (55%) terug naar 50%; ETH hoort niet meer bij de kern → geen voorstel');
+  assert.deepEqual(maakStappen(250, nu).map(s => [s.bedrag, Math.round((new Date(s.op) - nu) / 864e5)]), [[62, 0], [62, 7], [62, 14], [64, 21]]);
+  assert.deepEqual(maakStappen(160, nu).map(s => s.bedrag), [53, 53, 54], '€160: 3 stapjes (4 zou onder €50 zijn)');
+  assert.deepEqual(maakStappen(80, nu).map(s => s.bedrag), [80], '€80: één stapje');
+  assert.deepEqual(maakStappen(40, nu), [], 'onder €50: geen stapje');
+  const ref = opzet({ eur: 500 });
+  await check(ref, nu);
+  const b = ref.db.data.mijnBezit;
+  assert.deepEqual(b.instap.plan.stappen.map(s => s.bedrag), [62, 62, 62, 64]);
+  assert.ok(meldingen.some(m => m.titel === 'Instapplan gemaakt' && m.tekst.includes('€250')));
+  let k = kern(ref.db);
+  assert.deepEqual(k.map(o => [o.asset, o.kant, o.bedrag, o.bron]), [['BTC', 'koop', 62, 'Instapplan 1/4']], 'stapje 1 meteen, als voorstel');
+  assert.ok(meldingen.some(m => m.titel === 'Mag ik voor €62 Bitcoin kopen?'));
+  // VERPLICHT: nooit een order zonder akkoord. Een dag later: niets geplaatst, het voorstel is verlopen.
+  geplaatst.length = 0;
+  await check(ref, dag(1));
+  assert.equal(geplaatst.length, 0, 'zonder jouw tik geen order');
+  assert.equal(k[0].status, 'verlopen');
+  await check(ref, dag(1.1));   // verlopen → morgen opnieuw
+  assert.equal(kern(ref.db).length, 1, 'niet meteen opnieuw');
+  await check(ref, dag(2.2));
+  k = kern(ref.db); assert.equal(k.length, 2, 'stapje 1 opnieuw voorgesteld'); assert.equal(k[1].bedrag, 62);
+  tik(ref.db, k[1], dag(2.21));
+  await check(ref, dag(2.22));
+  assert.deepEqual(geplaatst.map(o => [o.markt, o.eur]), [['BTC-EUR', 62]]);
+  assert.equal(stops.length, 0, 'de spaarpot krijgt geen verkoopgrens');
+  verwerk(ref, k[1]);
+  await check(ref, dag(3));
+  assert.equal(kern(ref.db).length, 2, 'stapje 2 pas na een week');
+  await check(ref, dag(7.1));
+  k = kern(ref.db); assert.deepEqual([k[2].bron, k[2].bedrag], ['Instapplan 2/4', 62]);
+  // jij zegt nee → dit stapje vervalt, het volgende komt gewoon
+  k[2].status = 'afgewezen';
+  await check(ref, dag(8));
+  assert.equal(ref.db.data.mijnBezit.instap.plan.stappen[1].status, 'overgeslagen');
+  await check(ref, dag(14.1));
+  assert.equal(kern(ref.db).at(-1).bron, 'Instapplan 3/4');
+  // maatstaf: inleg = €500 storting + je oude crypto (ADA/LUNA2), niet als winst
+  assert.equal(inlegVan(ref.db.data.mijnBezit), 500 + INBRENG);
+  assert.equal(ref.db.data.mijnBezit.maatstaf.inleg, 500 + INBRENG);
+}
+
+// ---------- VERPLICHT: storting van €2.000 → €1.000 naar de spaarpot in 4 × €250; later €1.500 erbij ----------
+{
+  const ref = opzet({ eur: 2000 });
+  await check(ref, nu);
+  const b = ref.db.data.mijnBezit;
+  assert.deepEqual(b.instap.plan.stappen.map(s => s.bedrag), [250, 250, 250, 250]);
+  assert.deepEqual(kern(ref.db).map(o => [o.asset, o.bedrag]), [['BTC', 250]], 'boven max per order (€500 is ruim), de spaarpot telt daar niet voor');
+  // alle stapjes doen
+  for (const d of [0, 7, 14, 21]) {
+    await check(ref, dag(d + 0.01));
+    const o = kern(ref.db).at(-1); tik(ref.db, o, dag(d + 0.02));
+    await check(ref, dag(d + 0.03)); verwerk(ref, o);
+  }
+  assert.deepEqual(kern(ref.db).map(o => o.bedrag), [250, 250, 250, 250]);
+  assert.equal(kern(ref.db).filter(o => o.status === 'uitgevoerd').length, 4);
+  // nieuwe storting van €1.500: totaal €3.500, spaarpot hoort €1.750 te zijn, zit op €1.000 → €750 in 4 stapjes
+  ref.storting = 3500; const e = ref.saldo.find(x => x.sym === 'EUR'); e.aantal += 1500; e.vrij += 1500;
+  ref.db.data.mijnBezit.aankoop.t = null;   // geschiedenis opnieuw lezen
+  await check(ref, dag(30));
+  const plan = ref.db.data.mijnBezit.instap.plan;
+  assert.equal(plan.storting, 1500); assert.deepEqual(plan.stappen.map(s => s.bedrag), [187, 187, 187, 189]);
+  assert.ok(meldingen.some(m => m.titel === 'Storting gezien: €1.500'));
+}
+
+// ---------- maandcontrole: 5 procentpunt afwijking → bijstellen; losse munten → verkoopvoorstel ----------
+{
+  const ref = opzet({ eur: 1350, posities: [['BTC', 0.031], ['ETH', 0.2], ['ADA', 49.3]], storting: 4350 });   // BTC €2.480, ETH €600, ADA €39,44, euro €1.350 → €4.469
+  ref.db.data.mijnBezit = { instap: { inlegGezien: 4350 + INBRENG }, spaarpotCheck: '2026-12', spaarpot: { maand: '2027-01', munten: { BTC: 1 } } };
+  await check(ref, new Date('2027-01-02T10:00:00Z'));
+  const bij = kern(ref.db).map(o => [o.asset, o.kant, o.alles ? 'alles' : o.bedrag, o.bron]);
+  assert.deepEqual(bij, [['BTC', 'verkoop', 245, 'Spaarpot bijstellen'], ['ETH', 'verkoop', 'alles', 'Past niet in je plan'], ['ADA', 'verkoop', 'alles', 'Past niet in je plan']],
+    'BTC 55,5% → 50% (5 procentpunt of meer); ETH en je oude ADA horen niet in het plan: voorstel om te verkopen (jij beslist)');
+  await check(ref, new Date('2027-01-03T10:00:00Z'));
+  assert.equal(kern(ref.db).length, 3, 'maar 1× per maand');
 }
 
 // ---------- risicobewaker: wat mag in stemming? ----------
 {
-  const bezit = { bitvavo: { aan: true, ok: true, eur: 1000 }, posities: [{ sym: 'BTC', waar: 'Bitvavo', waarde: 1650 }, { sym: 'SOL', waar: 'Bitvavo', waarde: 250 }] };
+  const bezit = { bitvavo: { aan: true, ok: true, eur: 1000 }, posities: [{ sym: 'BTC', waar: 'Bitvavo', waarde: 1450 }, { sym: 'SOL', waar: 'Bitvavo', waarde: 450 }] };
   const profiel = { uitvoeren: true, parlement: true, maxPerOrder: 500, maxPerWeek: 1000 };
   const stand = standUitBezit(bezit, profiel);   // totaal €2.900
-  const markt = { BTC: { kind: 'crypto' }, ETH: { kind: 'crypto', rank: 2 }, SOL: { kind: 'crypto' }, DOGE: { kind: 'crypto', rank: 9 }, SPY: { kind: 'etf' }, PEPE: { kind: 'crypto', rank: 40 } };
+  const markt = { BTC: { kind: 'crypto', rank: 1 }, ETH: { kind: 'crypto', rank: 2 }, SOL: { kind: 'crypto', rank: 6 }, DOGE: { kind: 'crypto', rank: 9 }, SPY: { kind: 'etf' }, PEPE: { kind: 'crypto', rank: 40 }, KLEIN: { kind: 'crypto', rank: 150 } };
+  const koersen = { BTC: { volume: 5e7 }, ETH: { volume: 2e7 }, SOL: { volume: 5e6 }, DOGE: { volume: 3e6 }, PEPE: { volume: 4e5 }, KLEIN: { volume: 2e6 } };
   const sig2 = () => [{ id: 'rsi' }, { id: 'stemming' }], sig1 = () => [{ id: 'rsi' }];
-  const bw = (extra = {}) => risicobewaker({ bezit, profiel, stand, markt, opdrachten: [], signaalVan: sig2, nu, ...extra });
-  assert.match(bw()('KOOP', 'BTC'), /kern/);
-  assert.equal(bw()('KOOP', 'ETH'), null, 'Ethereum is geen kern meer: een gewone munt in het actief deel');
+  const bw = (extra = {}) => risicobewaker({ bezit, profiel, stand, markt, opdrachten: [], signaalVan: sig2, bitvavoKoersen: koersen, nu, ...extra });
+  assert.match(bw()('KOOP', 'BTC'), /spaarpot/);
+  assert.equal(bw()('KOOP', 'ETH'), null, 'Ethereum zit nu niet in de spaarpot: een gewone kans');
   assert.match(bw()('SHORT', 'SOL'), /alleen kopen of verkopen/);
   assert.match(bw()('KOOP', 'SPY'), /alleen crypto/);
   assert.equal(bw()('KOOP', 'DOGE'), null, 'DOGE: 2 signalen, ruimte genoeg');
   assert.match(bw({ signaalVan: sig1 })('KOOP', 'DOGE'), /te weinig signalen \(1 van 4/);
-  assert.match(bw()('KOOP', 'SOL'), /geen ruimte/, 'SOL zit al op €250 van max €290 (10%)');
+  assert.match(bw()('KOOP', 'SOL'), /geen ruimte/, 'SOL zit al op €450 van max €435 (15%)');
+  assert.match(bw()('KOOP', 'KLEIN'), /niet in de top 100/);
+  assert.match(bw()('KOOP', 'PEPE'), /te weinig handel/, 'minder dan €1 miljoen per dag op Bitvavo');
   assert.match(bw({ opdrachten: [{ asset: 'DOGE', status: 'uitgevoerd', uitgevoerd_at: na(-60 * 20).toISOString() }] })('KOOP', 'DOGE'), /48 uur/);
   assert.match(bw({ opdrachten: [1, 2, 3].map(i => ({ asset: 'X' + i, soort: 'actief', kant: 'koop', status: 'uitgevoerd', t: na(-60 * 24 * i).toISOString(), uitgevoerd_at: na(-60 * 24 * i).toISOString() })) })('KOOP', 'DOGE'), /3 aankopen deze week/);
-  assert.match(bw({ bitvavoMarkten: new Set(['BTC', 'SOL']) })('KOOP', 'DOGE'), /niet op Bitvavo/);
+  assert.match(bw({ bitvavoKoersen: null, bitvavoMarkten: new Set(['BTC', 'SOL']) })('KOOP', 'DOGE'), /niet op Bitvavo/);
   assert.match(bw()('VERKOOP', 'DOGE'), /geen DOGE in bezit/);
+  // de eerste 7 dagen na de aankoop geen verkoopvoorstel op eigen idee
+  const koopSol = { asset: 'SOL', kant: 'koop', soort: 'actief', status: 'uitgevoerd', t: na(-60 * 24 * 3).toISOString(), uitgevoerd_at: na(-60 * 24 * 3).toISOString() };
+  assert.match(bw({ opdrachten: [koopSol] })('VERKOOP', 'SOL'), /eerste 7 dagen/);
+  assert.equal(bw({ opdrachten: [{ ...koopSol, uitgevoerd_at: na(-60 * 24 * 8).toISOString() }] })('VERKOOP', 'SOL'), null, 'na 7 dagen mag het weer');
   assert.match(risicobewaker({ bezit, profiel, stand: { ...stand, noodrem: true }, markt, signaalVan: sig2, nu })('KOOP', 'DOGE'), /noodrem/);
   assert.equal(stemmenNodigEcht({ bedrag: 150, asset: 'DOGE' }, markt), 6);
   assert.equal(stemmenNodigEcht({ bedrag: 250, asset: 'DOGE' }, markt), 7, 'meer dan €200');
   assert.equal(stemmenNodigEcht({ bedrag: 100, asset: 'PEPE' }, markt), 7, 'buiten de top 10');
 }
 
-// ---------- noodrem en weekoverzicht ----------
+// ---------- bedrag per kans: hooguit 1,5% verlies bij de verkoopgrens; VERPLICHT: onder €50 overslaan ----------
+{
+  assert.equal(grensAfstand('SOL', { SOL: { rank: 6 } }), 0.10); assert.equal(grensAfstand('PEPE', { PEPE: { rank: 40 } }), 0.15);
+  assert.equal(kansBedrag(3000, 0.10), 450); assert.equal(kansBedrag(3000, 0.15), 300, 'verder weg = kleiner bedrag');
+  const db = geheugenDb(), profiel = { maxPerOrder: 500, maxPerWeek: 1000 };
+  const markt = { SOL: { rank: 6 }, PEPE: { rank: 40 } };
+  const groot = { bitvavo: { eur: 3000 }, posities: [] };
+  const o = await parlementOpdracht({ db, voorstel: { actie: 'KOOP', asset: 'PEPE' }, voor: 7, prijs: 1, bezit: groot, profiel, markt, nu });
+  assert.deepEqual([o.bedrag, o.stop, o.doel], [300, 0.85, null], 'kleinere munt: €300, grens 15% lager, geen winstdoel');
+  const klein = { bitvavo: { eur: 300 }, posities: [] };   // €300: 1,5% = €4,50 verlies → €45 (top 10) of €30
+  assert.equal(await parlementOpdracht({ db, voorstel: { actie: 'KOOP', asset: 'SOL' }, voor: 8, prijs: 100, bezit: klein, profiel, markt, nu }), null, 'onder €50: overgeslagen');
+  assert.equal(db.data.opdrachten.length, 1);
+}
+
+// ---------- ultieme kans: mag de halve buffer gebruiken, alleen als alles klopt ----------
+{
+  const stand = { basis: 3000, munt: { BTC: 1500, SOL: 0 }, actief: 500, vrijEur: 500, noodrem: false };   // euro €500 = 16,7%
+  const g = { perOrder: 500, perWeek: 1000 };
+  assert.equal(koopRuimte({ gevraagd: 450, sym: 'ETH', soort: 'actief', g, gekocht: 0, stand }).bedrag, 199, 'normaal: 10% buffer (€300) blijft staan');
+  assert.equal(koopRuimte({ gevraagd: 450, sym: 'ETH', soort: 'actief', g, gekocht: 0, stand, ultiem: true }).bedrag, 348.25, 'ultiem: 5% buffer');
+  const markt = { ETH: { rank: 2 }, PEPE: { rank: 40 } };
+  const basis = { asset: 'ETH', signalenAantal: 4, voor: 8, markt, stand, opdrachten: [], nu };
+  assert.equal(isUltiem(basis), true);
+  assert.equal(isUltiem({ ...basis, signalenAantal: 3 }), false, 'alle 4 signalen nodig');
+  assert.equal(isUltiem({ ...basis, voor: 7 }), false, 'minstens 8 van de 10');
+  assert.equal(isUltiem({ ...basis, asset: 'PEPE' }), false, 'alleen top 10');
+  assert.equal(isUltiem({ ...basis, stand: { ...stand, noodrem: true } }), false, 'niet bij de noodrem');
+  assert.equal(isUltiem({ ...basis, opdrachten: [{ bron: 'Ultieme kans · Parlement 9/10', status: 'uitgevoerd', t: na(-60 * 24 * 10).toISOString() }] }), false, 'hooguit 1× per 30 dagen');
+}
+
+// ---------- VERPLICHT: de verkoopgrens schuift mee omhoog, nooit omlaag ----------
+{
+  assert.deepEqual(nieuweGrens({ stop: 90, hoogste: 100, afstand: 0.10, prijsNu: 105 }), { grens: 94.5, hoogste: 105 });
+  assert.equal(nieuweGrens({ stop: 94.5, hoogste: 105, afstand: 0.10, prijsNu: 100 }), null, 'koers zakt: grens blijft staan');
+  assert.equal(nieuweGrens({ stop: 94.5, hoogste: 105, afstand: 0.10, prijsNu: 105.5 }), null, 'minder dan 1% hoger: niet verplaatsen');
+  const db = geheugenDb();
+  db.data.opdrachten.push({ id: 1, t: nu.toISOString(), soort: 'actief', asset: 'SOL', markt: 'SOL-EUR', kant: 'koop', status: 'uitgevoerd', prijs: 100, stop: 90, resultaat: { eur: 450, gemPrijs: 100, afstand: 0.10, hoogste: 100, stopOrder: { orderId: 's1', stop: 90, status: 'open' } } });
+  const verplaatst = [];
+  const verplaats = async o => { verplaatst.push(o); return { orderId: o.orderId, stop: Math.floor(o.stop * 100) / 100 }; };
+  const marktInfo = async () => ({ tick: 0.01 });
+  const ga = async prijs => schuifGrenzen({ db, push, koersen: { SOL: { prijs } }, nu, verplaats, marktInfo });
+  const r = db.data.opdrachten[0].resultaat;
+  await ga(110); assert.equal(db.data.opdrachten[0].resultaat.stopOrder.stop, 99); assert.equal(verplaatst.at(-1).orderId, 's1');
+  await ga(104); assert.equal(db.data.opdrachten[0].resultaat.stopOrder.stop, 99, 'koers zakt: de grens gaat NIET omlaag');
+  await ga(120); assert.equal(db.data.opdrachten[0].resultaat.stopOrder.stop, 108); assert.equal(db.data.opdrachten[0].resultaat.hoogste, 120);
+  await ga(100); assert.equal(db.data.opdrachten[0].resultaat.stopOrder.stop, 108, 'nooit omlaag');
+  assert.equal(verplaatst.length, 2); assert.ok(r);
+  // Bitvavo geeft een lagere grens terug: niet overnemen
+  await schuifGrenzen({ db, push, koersen: { SOL: { prijs: 140 } }, nu, verplaats: async () => ({ stop: 50 }), marktInfo });
+  assert.equal(db.data.opdrachten[0].resultaat.stopOrder.stop, 108);
+}
+
+// ---------- ernstig nieuws: meteen een verkoopvoorstel, ook in de eerste 7 dagen ----------
+{
+  assert.equal(isErnstig('Solana network hacked, $200M drained', 'SOL'), 'hacked');
+  assert.equal(isErnstig('Solana ETF approved', 'SOL'), null);
+  assert.equal(isErnstig('Ethereum exchange hacked', 'SOL'), null, 'gaat niet over SOL');
+  const db = geheugenDb();
+  db.data.opdrachten.push({ id: 1, t: na(-60 * 24 * 2).toISOString(), soort: 'actief', asset: 'SOL', markt: 'SOL-EUR', kant: 'koop', status: 'uitgevoerd', prijs: 100, resultaat: { stopOrder: { orderId: 's', stop: 90, status: 'open' } } });
+  const bezit = { posities: [{ sym: 'SOL', waar: 'Bitvavo', waarde: 430, prijs: 95 }] };
+  const nieuws = [{ title: 'Solana network hacked, $200M drained', published_at: na(-30).toISOString() }];
+  const uit = await ernstigNieuws({ db, push, bezit, nieuws, nu });
+  assert.equal(uit.length, 1); assert.deepEqual([uit[0].asset, uit[0].kant, uit[0].alles, uit[0].bron], ['SOL', 'verkoop', true, 'Ernstig nieuws']);
+  assert.ok(meldingen.some(m => m.titel === 'Ernstig nieuws over SOL: verkopen?'));
+  assert.equal((await ernstigNieuws({ db, push, bezit, nieuws, nu: na(5) })).length, 0, 'één keer per bericht');
+}
+
+// ---------- VERPLICHT: noodrem bij −25% (weer aan boven −20%), met pushmelding; weekoverzicht ----------
 {
   const db = geheugenDb();
-  const bezit = { bitvavo: { aan: true, ok: true, eur: 300 }, posities: [{ sym: 'BTC', waar: 'Bitvavo', waarde: 2200, prijs: 80000 }, { sym: 'ETH', waar: 'Bitvavo', prijs: 3000, waarde: 0 }], maatstaf: { inleg: 3000, units: { BTC: 0.0375 } }, aankoop: { inleg: 3000 } };
+  const inleg = 3000 + INBRENG;
+  const bezit = { bitvavo: { aan: true, ok: true, eur: 300 }, posities: [{ sym: 'BTC', waar: 'Bitvavo', waarde: 1950, prijs: 80000 }], maatstaf: { inleg, units: { BTC: inleg / 80000 } }, aankoop: { inleg: 3000 } };
   const profiel = { uitvoeren: true, parlement: true };
-  await echtBijhouden({ db, push, bezit, profiel, nu });   // €2.500 van €3.000 = −16,7%
+  await echtBijhouden({ db, push, bezit, profiel, nu });   // €2.250 van €3.039 = −26%
   assert.equal(bezit.noodrem.aan, true);
-  assert.ok(meldingen.some(m => m.titel.startsWith('Noodrem')));
+  assert.ok(meldingen.some(m => m.titel.startsWith('Noodrem: er wordt niets meer gekocht')));
+  bezit.posities[0].waarde = 2050;   // €2.350 = −22,7%: nog steeds aan
+  await echtBijhouden({ db, push, bezit, profiel, nu: na(60) });
+  assert.equal(bezit.noodrem.aan, true, 'pas weer aan boven −20%');
   const zondag = new Date('2026-12-27T10:15:00Z');   // 11:15 Nederlandse tijd
-  bezit.posities[0].waarde = 2900;                  // herstel: €3.200 (+6,7%)
+  bezit.posities[0].waarde = 2200;   // €2.500 = −17,7%
   await echtBijhouden({ db, push, bezit, profiel, nu: zondag });
-  assert.equal(bezit.noodrem.aan, false, 'noodrem gaat er weer af bij herstel');
-  const w = meldingen.find(m => m.titel.startsWith('Week:'));
-  assert.ok(w && w.titel.includes('€3.200') && w.tekst.includes('Niets doen'), 'weekoverzicht op zondag');
-  const n = meldingen.length;
+  assert.equal(bezit.noodrem.aan, false, 'noodrem eraf boven −20%');
+  assert.ok(meldingen.some(m => m.titel === 'Noodrem eraf: er mag weer gekocht worden'));
+  const w = meldingen.findLast(m => m.titel.startsWith('Week:')); const weken = meldingen.filter(m => m.titel.startsWith('Week:')).length;
+  assert.ok(w && w.titel.includes('€2.500') && w.tekst.includes('Niets doen'), 'weekoverzicht op zondag');
   await echtBijhouden({ db, push, bezit, profiel, nu: new Date(zondag.getTime() + 3600e3) });
-  assert.equal(meldingen.filter(m => m.titel.startsWith('Week:')).length, 1, 'één weekoverzicht per week');
-  assert.ok(meldingen.length >= n);
+  assert.equal(meldingen.filter(m => m.titel.startsWith('Week:')).length, weken, 'één weekoverzicht per week');
+  // ETH-koers ontbreekt: noodrem en grafiek werken toch (alleen de Bitcoin-koers is nodig)
+  const zonderEth = { bitvavo: { aan: true, ok: true, eur: 100 }, posities: [{ sym: 'BTC', waar: 'Bitvavo', waarde: 1000, prijs: 80000 }], prijzen: { BTC: 80000, ETH: null }, aankoop: { inleg: 1000 } };
+  const u = await echtBijhouden({ db, push, bezit: zonderEth, profiel, nu });
+  assert.ok(u.bench > 0 && zonderEth.grafiek.length === 1);
+  // je oude crypto telt als inleg, niet als winst: €500 storting + ADA/LUNA2, €539 waard = 0% winst
+  const oud = { bitvavo: { aan: true, ok: true, eur: 500 }, posities: [{ sym: 'ADA', waar: 'Bitvavo', waarde: 39.44, prijs: 0.8 }, { sym: 'LUNA2', waar: 'Bitvavo', waarde: 0.02, prijs: 0.1 }], prijzen: { BTC: 80000 }, aankoop: { inleg: 500 } };
+  const u2 = await echtBijhouden({ db, push, bezit: oud, profiel, nu });
+  assert.equal(Math.round(u2.resultaat * 1e4), 0, 'geen "+€39,44 winst"');
 }
 
 // ---------- een zitting: het parlement handelt met nepgeld (de proef), en vraagt jou: wil je dit ook? ----------
@@ -158,27 +332,30 @@ const llmNiets = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('ge
       return {};
     },
   };
-  const r = await ronde({ db, bronnen, llm, beurtPauze: 0, nu, push, extraBronnen: null, dividendData: async () => ({}), bitvavoKoersen: async () => ({ BTC: {}, ETH: {}, SOL: {} }) });
+  const r = await ronde({ db, bronnen, llm, beurtPauze: 0, nu, push, extraBronnen: null, dividendData: async () => ({}), bitvavoKoersen: async () => ({ BTC: { prijs: 80000, volume: 5e7 }, ETH: { prijs: 3000, volume: 2e7 }, SOL: { prijs: 100, volume: 5e6 } }) });
   assert.ok(!ctxGezien.includes('ECHTE PORTEFEUILLE'), 'de traders debatteren over het nepgeld');
   assert.equal(r.uitkomst, 'UITGEVOERD');
   assert.equal(db.data.trades.length, 1, 'nepgeld-trade: de proef');
   assert.equal(db.data.trades[0].bedrag, 120);
-  assert.equal(db.data.snapshots.length, 1, 'nepgeld-grafiekpunt');
-  // hetzelfde besluit voor je echte geld: 12% van het nepgeld = 12% van €3.000 = €360, maar SOL mag max 10% (€300)
+  // hetzelfde besluit voor je echte geld: SOL is top 10 → verkoopgrens 10% → €450 (hooguit 1,5% verlies op €3.000), geen winstdoel
   const o = db.data.opdrachten[0];
-  assert.equal(o.soort, 'actief'); assert.equal(o.asset, 'SOL'); assert.equal(o.kant, 'koop'); assert.equal(o.bedrag, 300); assert.equal(o.bron, 'Parlement 8/10');
-  assert.match(o.reden, /Verlaagd van €360/);
-  assert.equal(o.stop, 92); assert.equal(o.doel, 116, 'doel minstens 2× de stop (8% → 16%)');
+  assert.equal(o.soort, 'actief'); assert.equal(o.asset, 'SOL'); assert.equal(o.kant, 'koop'); assert.equal(o.bedrag, 450); assert.equal(o.bron, 'Parlement 8/10');
+  assert.equal(o.stop, 90); assert.equal(o.doel, null);
   assert.ok(o.signalen.length >= 2);
-  assert.ok(meldingen.some(m => /wil je dit ook\?/.test(m.titel) && m.url === './#advies' && /koop €300 SOL/.test(m.tekst)));
-  assert.ok(db.data.messages.some(m => /Voorgelegd voor je echte geld: koop €300 SOL \(stop-loss €92, doel €116\)/.test(m.text)));
-  // jij tikt → de order + een echte stop-loss op Bitvavo
-  Object.assign(o, { status: 'akkoord', akkoord_at: na(2).toISOString() });
-  const ref = { saldo: [{ sym: 'EUR', aantal: 1350, vrij: 1350 }, { sym: 'BTC', aantal: 0.013125, vrij: 0.013125 }, { sym: 'ETH', aantal: 0.2, vrij: 0.2 }] };
+  assert.ok(meldingen.some(m => /wil je dit ook\?/.test(m.titel) && /koop €450 SOL/.test(m.tekst)));
+  assert.ok(db.data.messages.some(m => /Voorgelegd voor je echte geld: koop €450 SOL \(verkoopgrens €90, schuift mee omhoog\)/.test(m.text)));
+  // VERPLICHT: zonder jouw tik geen order
   geplaatst.length = 0; stops.length = 0;
+  const ref = { saldo: [{ sym: 'EUR', aantal: 1350, vrij: 1350 }, { sym: 'BTC', aantal: 0.013125, vrij: 0.013125 }, { sym: 'ETH', aantal: 0.2, vrij: 0.2 }] };
   await voerUit({ db, push, bezit: db.data.mijnBezit, profiel: db.data.profiel, nu: na(6), ...opties(ref).uitvoerOpties });
-  assert.deepEqual(geplaatst.map(x => [x.markt, x.eur]), [['SOL-EUR', 300]]);
-  assert.equal(stops[0].stop, 92); assert.ok(Math.abs(stops[0].aantal - 3) < 1e-9);
+  assert.equal(geplaatst.length, 0, 'geen akkoord = geen order');
+  // jij tikt → de order + de verkoopgrens op Bitvavo (hoort bij jouw ja)
+  Object.assign(o, { status: 'akkoord', akkoord_at: na(7).toISOString() });
+  await voerUit({ db, push, bezit: db.data.mijnBezit, profiel: db.data.profiel, nu: na(8), ...opties(ref).uitvoerOpties });
+  assert.deepEqual(geplaatst.map(x => [x.markt, x.eur]), [['SOL-EUR', 450]]);
+  assert.equal(stops[0].stop, 90); assert.ok(Math.abs(stops[0].aantal - 4.5) < 1e-9);
+  assert.equal(o.resultaat.afstand, 0.1); assert.equal(o.resultaat.hoogste, 100);
+  assert.equal(ECHT.actiefDeel, 0.40); assert.equal(ECHT.maxPerKans, 0.15); assert.equal(ECHT.maxActieveMunten, 5);
 }
 
-console.log('✓ Echt geld: signalen, risicobewaker, kern, maatstaf, noodrem, weekoverzicht, zitting (nepgeld) → wil je dit ook? → order + stop-loss');
+console.log('✓ Echt geld: signalen, spaarpot, instapplan (€500 en €2.000), maandcontrole, risicobewaker, bedrag per kans, ultieme kans, verkoopgrens omhoog, ernstig nieuws, noodrem −25%, wil je dit ook? → order + verkoopgrens');
