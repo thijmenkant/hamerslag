@@ -123,11 +123,11 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   const grens = kostenGrenzen(kst);
   const budgetOp = grens.zittingenDicht;
   if (budgetOp) {
-    if (!kst.zittingenGestopt) { kst.zittingenGestopt = true; await push({ titel: 'Debatten gepauzeerd: AI-budget op', tekst: `Het AI-budget van €${CONFIG.budgetEur} is bijna op. Er komen geen debatten meer tot volgende maand. De verkenner, de verkoopgrenzen, de noodrem en je spaarpot werken gewoon door.`, prio: 5 }); }
+    if (!kst.zittingenGestopt) { kst.zittingenGestopt = true; await push({ titel: 'Debatten gepauzeerd: AI-budget op', tekst: `Het AI-budget van €${kst.budget} is bijna op. Er komen geen debatten meer tot volgende maand. De verkenner, de verkoopgrenzen, de noodrem en je spaarpot werken gewoon door.`, prio: 5 }); }
     if (grens.allesDicht) kst.gestopt = true;
     if (!metVerkenner) {   // jouw eigen vraag aan het parlement heeft een debat nodig: dat kan nu niet
       bewaarIn(staat); await db.saveState(staat);
-      log(`budget op: €${kst.eur.toFixed(2)} van €${CONFIG.budgetEur - CONFIG.adviesReserve}, geen debat`);
+      log(`budget op: €${kst.eur.toFixed(2)} van €${kst.budget - CONFIG.adviesReserve}, geen debat`);
       await vg.stop();
       return { uitkomst: 'BUDGET' };
     }

@@ -16,9 +16,13 @@ export function kostenVan(staat, nu = new Date(), usdEur) {
   const k = staat.kosten;
   if (usdEur) k.usdEur = usdEur;
   k.usdEur ||= 0.93;
-  k.budget = CONFIG.budgetEur;
+  k.budget = budgetVoor(maand);
   k.reserve = CONFIG.adviesReserve;
   k.onderdelen ||= {};
+  const g = grenzen(k);
+  k.spaarstand = g.spaarstand;
+  if (!g.allesDicht) delete k.gestopt;                  // extra budget erbij: dan draait alles weer
+  if (!g.zittingenDicht) delete k.zittingenGestopt;
   return k;
 }
 
@@ -32,17 +36,21 @@ export function boek(staat, per, nu = new Date()) {
     k.usd = (k.usd || 0) + usd;
   }
   k.eur = r2(k.usd * k.usdEur);
+  k.spaarstand = grenzen(k).spaarstand;
   for (const o of Object.keys(k.onderdelen)) k.onderdelen[o] = Math.round(k.onderdelen[o] * 1e6) / 1e6;
   return k;
 }
 
-// Wat mag er nog?
+// Budget van een maand: het vaste budget plus eventueel eenmalig extra (CONFIG.extraBudget).
+export const budgetVoor = maand => CONFIG.budgetEur + (CONFIG.extraBudget?.[maand] || 0);
+
+// Wat mag er nog? De spaarstand rekent altijd met het vaste budget: extra geld maakt hem niet minder zuinig.
 export function grenzen(k) {
-  const eur = k?.eur || 0, budget = CONFIG.budgetEur, reserve = CONFIG.adviesReserve;
+  const eur = k?.eur || 0, budget = budgetVoor(k?.maand), reserve = CONFIG.adviesReserve;
   return {
     zittingenDicht: eur >= budget - reserve,
     allesDicht: eur >= budget,
-    spaarstand: eur >= (budget - reserve) * CONFIG.spaarstandVanaf,
+    spaarstand: eur >= (CONFIG.budgetEur - reserve) * CONFIG.spaarstandVanaf,
   };
 }
 

@@ -542,7 +542,7 @@ function nepStatKaart() {
   const g = D.ideeen;
   const vak = (waarde, label, cls = '') => `<div class="ns-vak"><b class="${cls}">${waarde}</b><span>${label}</span></div>`;
   return `<div class="card"><div class="card-b ns">
-    ${vak(k ? '€' + nf(k.eur) : '–', `AI van €${budget}`, k && k.eur >= (budget - (k.reserve ?? 1)) * 0.7 ? 'dn' : '')}
+    ${vak(k ? '€' + nf(k.eur) : '–', `AI van €${budget}`, k && (k.spaarstand ?? k.eur >= (budget - (k.reserve ?? 1)) * 0.7) ? 'dn' : '')}
     ${vak(week, `trade${week === 1 ? '' : 's'} deze week`)}
     ${vak(g ? `${g.filter(x => x.goed).length}/${g.length}` : '–', g ? 'gemist, toch goed' : 'gemist: nog niet gemeten')}
   </div>${voorspellerPauze() ? `<div class="ns-pauze">Voorspeller staat op pauze: hij was niet beter dan gewoon de trend volgen.</div>` : ''}</div>`;
@@ -556,9 +556,9 @@ function renderHome() {
   <div id="meldBalk">${meldingenKaart(true)}</div>
   ${echtAan() ? geldHeld() : `<div class="card"><div class="card-b lees">Nog geen Bitvavo gekoppeld. Ga naar <a href="#instellingen">Meer → Instellingen</a>; de sleutel zet je zelf in GitHub (BITVAVO_KEY en BITVAVO_SECRET).</div></div>`}
   ${echtAan() ? wachtKaart() : ''}
-  ${leerRegel()}
   ${echtAan() ? `<span class="sectie">Je plan</span>${echtKortKaart()}` : ''}
   ${laatsteBesluitenKaart()}
+  ${leerRegel()}
   </div>`;
   $('#welkomWeg')?.addEventListener('click', () => { zetOnthoud('hs-welkom-weg', '1'); $('#welkom')?.remove(); });
   koppelOpdrachten(() => renderHome());
@@ -1345,7 +1345,7 @@ function renderBronnen() {
   $('#v-bronnen').innerHTML = `
   <h2 class="pagetitle">Bronnen</h2>
   <div id="meldKaart">${meldingenKaart()}</div>
-  ${k ? `<div class="card"><div class="card-h"><h2>AI-kosten deze maand</h2><span class="chip ${kostPct >= 0.7 ? 'dn' : ''}">${kostPct >= 0.7 ? 'spaarstand' : 'normaal'}</span></div>
+  ${k ? `<div class="card"><div class="card-h"><h2>AI-kosten deze maand</h2><span class="chip ${(k.spaarstand ?? kostPct >= 0.7) ? 'dn' : ''}">${(k.spaarstand ?? kostPct >= 0.7) ? 'spaarstand' : 'normaal'}</span></div>
         <div class="card-b"><div class="kosten"><b>€${nf(k.eur)}</b><span class="mut">van €${k.budget || 5}</span></div>
         <div class="kbar"><i style="width:${kostPct * 100}%;background:${kostPct >= 0.9 ? 'var(--red)' : kostPct >= 0.7 ? 'var(--gold)' : 'var(--iris)'}"></i><s style="left:70%"></s></div>
         ${kostenPerOnderdeel(k)}

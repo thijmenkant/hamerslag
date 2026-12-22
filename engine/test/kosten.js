@@ -41,11 +41,22 @@ assert.deepEqual(meter({ verbruik: { usd: 0 } })(), {}, 'nep-llm zonder verbruik
 
 // boekVers (advies, voorspeller): vers geladen staat, en bij €5 gaat alles dicht
 const db = geheugenDb();
-db.data.state = { cash: 1, kosten: { maand: '2026-12', usd: 5, eur: 4.65, usdEur: 0.93, onderdelen: { stemmen: 5 } } };
-await boekVers(db, { advies: 0.6 }, nu);
+const nov = new Date('2026-11-22T10:00:00Z');
+db.data.state = { cash: 1, kosten: { maand: '2026-11', usd: 5, eur: 4.65, usdEur: 0.93, onderdelen: { stemmen: 5 } } };
+await boekVers(db, { advies: 0.6 }, nov);
 assert.equal(db.data.state.kosten.eur, 5.21);
 assert.equal(db.data.state.kosten.onderdelen.advies, 0.6);
 assert.equal(db.data.state.kosten.gestopt, true);
-assert.equal(await boekVers(db, { advies: 0 }, nu), null, 'niets te boeken: niets opslaan');
+assert.equal(await boekVers(db, { advies: 0 }, nov), null, 'niets te boeken: niets opslaan');
+
+// december 2026: eenmalig €5 extra (budget €10), de spaarstand blijft aan, een eerdere stop gaat eraf
+const dec = { kosten: { maand: '2026-12', usd: 5.3, eur: 4.93, usdEur: 0.93, gestopt: true, zittingenGestopt: true } };
+const kd = kostenVan(dec, nu);
+assert.equal(kd.budget, 10);
+assert.equal(kd.gestopt, undefined); assert.equal(kd.zittingenGestopt, undefined);
+assert.equal(kd.spaarstand, true);
+assert.deepEqual(grenzen({ maand: '2026-12', eur: 9 }), { zittingenDicht: true, allesDicht: false, spaarstand: true });
+assert.deepEqual(grenzen({ maand: '2026-12', eur: 10 }), { zittingenDicht: true, allesDicht: true, spaarstand: true });
+assert.equal(kostenVan({}, jan).budget, 5, 'januari: weer gewoon €5');
 
 console.log('✓ Kostenmeter: per onderdeel, nieuwe maand, spaarstand, stop debatten op €4, alles op €5');
