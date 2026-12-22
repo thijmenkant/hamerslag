@@ -191,7 +191,7 @@ export async function fetchBitvavo() {
   for (const r of rows) {
     const [sym, quote] = String(r.market || '').split('-');
     const last = Number(r.last), open = Number(r.open);
-    if (quote === 'EUR' && last > 0) uit[sym] = { prijs: last, chg24h: open > 0 ? last / open - 1 : null, tijd: r.timestamp ? new Date(Number(r.timestamp)).toISOString() : new Date().toISOString() };
+    if (quote === 'EUR' && last > 0) uit[sym] = { prijs: last, chg24h: open > 0 ? last / open - 1 : null, volume: Number(r.volumeQuote) || 0, tijd: r.timestamp ? new Date(Number(r.timestamp)).toISOString() : new Date().toISOString() };
   }
   return uit;
 }

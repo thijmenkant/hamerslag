@@ -116,6 +116,14 @@ export async function plaatsStopLoss({ markt, aantal, stop, info, clientOrderId,
   return { orderId: j?.orderId, status: j?.status, aantal: Number(body.amount), stop: Number(body.triggerAmount) };
 }
 
+// De verkoopgrens van een open stop-loss-order verplaatsen (zonder hem eerst weg te halen: er is geen moment zonder grens).
+// Bitvavo: PUT /v2/order met market, orderId, operatorId en de nieuwe triggerAmount (alleen zolang hij nog niet is afgegaan).
+export async function verplaatsStop({ markt, orderId, stop, info, operatorId, ...opts }) {
+  const body = { market: markt, orderId, operatorId, triggerAmount: opTick(stop, info?.tick) };
+  const j = await bitvavoVerzoek('PUT', '/v2/order', body, opts);
+  return { orderId: j?.orderId || orderId, status: j?.status, stop: Number(body.triggerAmount) };
+}
+
 // Status van een order opvragen (bijv. is de stop-loss afgegaan?)
 export async function orderStatus({ markt, orderId, ...opts }) {
   const j = await bitvavoLees(`/v2/order?market=${encodeURIComponent(markt)}&orderId=${encodeURIComponent(orderId)}`, opts);
