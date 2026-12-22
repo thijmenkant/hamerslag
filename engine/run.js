@@ -25,6 +25,9 @@ import * as llmEcht from './llm.js';
 import { echtAan, signalen, naarEcht } from './echtgeld.js';
 import { verken, verkennerContext, somTekst, bewaarIdeeen, nakijkenIdeeen, onthoudKansen, kalibratieBijwerken, schud, VERKENNER } from './verkenner.js';
 import { fetchBitvavo } from './sources.js';
+import { besluitVanZitting, bewaarBesluit, nakijkenBesluiten, verkopenUitOpdrachten } from './besluiten.js';
+import { leerStap, weekZin, bijgesteldeKans, gewogenVoor, lessenContext, weekCode } from './leren.js';
+import { rekensom as vkRekensom } from './verkenner.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -142,6 +145,17 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
   if (beoordeeld.length) log(`${beoordeeld.length} eerdere besluiten beoordeeld`);
   kalibratieBijwerken(staat, prijzen, nu);   // kloppen de kansen die de traders noemden?
   try { const n = await nakijkenIdeeen(db, prijzen, nu); if (n) log(`${n} ideeën van de verkenner nagekeken (na 3 dagen)`); } catch (e) { log('⚠ ideeën nakijken mislukt:', e.message); }
+  try { const verkopen = db.opdrachtenMetStatus ? verkopenUitOpdrachten(await db.opdrachtenMetStatus(['uitgevoerd']).catch(() => [])) : []; const n = await nakijkenBesluiten(db, prijzen, nu, { verkopen }); if (n) log(`${n} besluiten nagekeken (na 7 en 30 dagen)`); } catch (e) { log('⚠ besluiten nakijken mislukt:', e.message); }
+  // 3d. Leren (hoofdstuk 7): één keer per week, alleen rekenwerk, hooguit één korte Haiku-zin
+  if (staat.leren?.week !== weekCode(nu) && db.besluitenNagekeken) {
+    try {
+      const nagekeken = await db.besluitenNagekeken(new Date(nu - 90 * 864e5).toISOString());
+      const { leren, wijzigingen } = leerStap({ leren: staat.leren, besluiten: nagekeken, traders: traders.filter(t => t.active), nu });
+      const zin = await weekZin({ llm, wijzigingen, leren, budgetOp });
+      staat.leren = { ...leren, samenvatting: { week: leren.week, tekst: zin.tekst, ai: zin.ai, wijzigingen: wijzigingen.length, t: nu.toISOString() } };
+      log(`leren: ${nagekeken.length} nagekeken, ${wijzigingen.length} wijziging(en) · Hamerslag leerde deze week ${zin.tekst}`);
+    } catch (e) { log('⚠ leren mislukt:', e.message); }
+  }
 
   // 4. Maandelijkse wissel
   let actief = traders.filter(t => t.active);
@@ -205,7 +219,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     // 6. Voorstellen. Met de verkenner: eerst de rekensom (gratis), alleen bij een positieve rekensom een debat.
     //    Bij jouw eigen vraag: zoals altijd, elke trader doet een voorstel.
     await db.updateRound(round.id, { phase: 'voorstel' });
-    let voorstellen = [], vk = null, vkCtx = '';
+    let voorstellen = [], vk = null, vkCtx = '', vkKans = null;
     const herhaald = new Map();
     let voorstel = null, geenTekst = null;
     if (metVerkenner) {
@@ -214,6 +228,12 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
         kern: staat.plan ? VERKENNER.kern : [], llm: budgetOp ? null : llm,
         kostenVan: a => vindAsset(a)?.soort === 'crypto' ? VERKENNER.kostenPerKant : kostenVoor(a),
         magNiet: (actie, asset) => magHandelen(actie, asset, staat, prijzen, nu) || wisselTeSnel(staat, actie, asset, nu) });
+      // Wat hij leerde: de kansen van de verkenner iets bijstellen (factor + lessen). Valt de rekensom dan negatief uit, dan vervalt de kans.
+      for (const k of [...vk.kansen, ...vk.meer]) {
+        const b = k.actie === 'KOOP' && bijgesteldeKans(k, staat.leren);
+        if (b) { k.kansVoorLeren = k.kans; k.kans = b.kans; k.geleerd = b.uitleg; k.ev = vkRekensom({ kans: b.kans, stop: k.stop, doel: k.doel, kosten: k.kosten ?? VERKENNER.kostenPerKant }); }
+      }
+      for (const lijst of ['kansen', 'meer']) { const weg = vk[lijst].filter(k => !(k.ev > 0)); if (weg.length) { vk[lijst] = vk[lijst].filter(k => k.ev > 0); vk.tegen.push(...weg); } }
       // herhaald? (kort geleden afgewezen, niets veranderd) → de volgende kans
       const kies = [...vk.kansen, ...vk.meer];
       let x = null;
@@ -222,6 +242,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
         if (h) { herhaald.set(`${k.actie}|${k.asset}`, { p: k, h }); k.overgeslagen = 'kort geleden al afgewezen, niets veranderd'; continue; }
         x = k; break;
       }
+      vkKans = x;
       await bewaarIdeeen(db, vk, { roundId: round.id, gekozen: x, nu });
       log(`verkenner: ${vk.bekeken} bekeken, ${vk.ideeen} ideeën, ${vk.kansen.length + vk.meer.length} met positieve rekensom${x ? ` → ${x.actie} ${x.asset} (${(x.ev * 100).toFixed(1)}%)` : ''}`);
       if (x && budgetOp) {
@@ -232,7 +253,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
         await db.insertSources([{ round_id: round.id, ...bron }]);
         const bedrag = x.actie === 'KOOP' ? Math.max(vindAsset(x.asset)?.soort === 'crypto' ? CONFIG.minTrade : CONFIG.minTradeAandeel, Math.round(nepWaarde * 0.10 / 5) * 5) : Math.round((staat.positions?.[x.asset]?.qty || 0) * prijzen[x.asset]);
         voorstel = { actie: x.actie, asset: x.asset, bedrag, door: 'verkenner', steun: [], stop: Math.round(x.stop * 100), doel: Math.round(x.doel * 100), regel: ['trend', 'trendbreuk'].includes(x.bron), som: `${somTekst(x)} [${bron.id}]`, verkenner: { bron: x.bron, kans: x.kans, basiskans: x.basiskans, ev: x.ev } };
-        vkCtx = verkennerContext({ kansen: [x] }) + ` Bron van de rekensom: [${bron.id}].`;
+        vkCtx = verkennerContext({ kansen: [x] }) + ` Bron van de rekensom: [${bron.id}].` + lessenContext(staat.leren);
         await db.insertMessages([msg('voorzitter', { trader_id: 'voorzitter', text: `De verkenner vond een kans: ${somTekst(x)} Aanleiding: ${x.waarom}.${voorstel.regel ? ` Dit volgt de trendregel: het wordt uitgevoerd tenzij ${CONFIG.stemmenNodig} leden tegen stemmen.` : ''}`, sources: [bron.id], action: { verkenner: voorstel.verkenner } })]);
       } else {
         const beste = [...vk.tegen].filter(t => !t.geblokkeerd).sort((a, b) => b.ev - a.ev)[0];
@@ -260,6 +281,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
     }
 
     let uitkomst = 'GEEN VOORSTEL', voor = null, trade = null, tradeMelding = null, uitleg = null;
+    const bes = { kans: vkKans, stemmen: [], stemmers: 0, nodig: CONFIG.stemmenNodig, gestopt: false, echt: null, signalen: [] };   // voor het besluit (het waarom)
     if (!voorstel) {
       if (vk) uitkomst = budgetOp ? 'BUDGET' : 'GEEN KANS';
       await db.insertMessages([msg('uitslag', { trader_id: 'voorzitter', text: geenTekst || (herhaald.size ? 'Geen nieuw voorstel: wat op tafel kwam, is kort geleden al afgewezen en er is sindsdien niets veranderd. Het parlement doet deze ronde niets.' : 'Geen geldig koop- of verkoopvoorstel. Het parlement doet deze ronde niets.'), action: { ...(herhaald.size ? { herhaald: true } : {}), ...(vk ? { verkenner: { bekeken: vk.bekeken, ideeen: vk.ideeen, kansen: 0 } } : {}) } })]);
@@ -359,7 +381,11 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       for (const s of stemmen) { const st = stats[s.id] ||= { goed: 0, fout: 0 }; st.voor = (st.voor || 0) + (s.stem === 'VOOR'); st.tegen = (st.tegen || 0) + (s.stem !== 'VOOR'); }
       (staat.pending ||= []).push({ t: nu.toISOString(), asset: voorstel.asset, actie: voorstel.actie, prijs: prijzen[voorstel.asset], votes: stemmen.map(s => ({ id: s.id, stem: s.stem })) });
       onthoudKansen(staat, { stemmen, voorstel, prijs: prijzen[voorstel.asset], nu });
-      const aangenomen = voorstel.regel ? tegen < CONFIG.stemmenNodig : voor >= nodig;
+      // Stemgewicht (geleerd): wie vaker gelijk had telt iets zwaarder. Met alle gewichten 1 is dit gewoon tellen.
+      const gVoor = gewogenVoor(stemmen, staat.leren?.gewichten), gTegen = stemmen.length - gVoor;
+      if (gVoor !== voor) log(`gewogen stemmen: ${voor} voor wordt ${gVoor}`);
+      const aangenomen = voorstel.regel ? gTegen < CONFIG.stemmenNodig : gVoor >= nodig;
+      Object.assign(bes, { stemmen, stemmers: stemmers.length, nodig, gestopt: !!klaarNa1 });
 
       // 9. Uitslag
       if (aangenomen) {
@@ -377,7 +403,7 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
           // Echt geld: wil je dit ook? Alleen crypto op Bitvavo, binnen je plan (de risicobewaker), pas na jouw tik.
           if (naarJou && ['KOOP', 'VERKOOP'].includes(r.actie)) {
             try {
-              const o = await naarEcht({ db, r, voorstel, voor, stemmen, nepWaarde: waarde(staat, prijzen), restNep: (staat.positions?.[r.asset]?.qty || 0) * prijzen[r.asset], stemmers: stemmers.length, bezit: bezitEcht, profiel, markten, signaalVan, bitvavoKoersen, roundId: round.id, nu });
+              const o = bes.echt = await naarEcht({ db, r, voorstel, voor, stemmen, nepWaarde: waarde(staat, prijzen), restNep: (staat.positions?.[r.asset]?.qty || 0) * prijzen[r.asset], stemmers: stemmers.length, bezit: bezitEcht, profiel, markten, signaalVan, bitvavoKoersen, roundId: round.id, nu });
               await db.insertMessages([msg('systeem', { text: o.tekst, action: { echt: o.opdracht ? { opdracht: o.opdracht.id, bedrag: o.opdracht.bedrag } : { reden: o.reden } } })]);
               if (o.opdracht) {
                 trade = { ...trade, naarJou: o.opdracht.id };
@@ -406,6 +432,17 @@ export async function ronde({ db = maakDb(), bronnen = verzamelBronnen, llm = ll
       }
       if (tradeMelding) await push({ ...tradeMelding, db });
 
+    }
+
+    // 9c. Het besluit met het waarom (hoofdstuk 6): gratis, uit wat de verkenner en de stemming al opleverden
+    if (vk || voorstel) {
+      const bUit = { UITGEVOERD: 'aangenomen', HUISREGEL: 'geblokkeerd', AFGEWEZEN: bes.gestopt ? 'gestopt' : 'afgewezen' }[uitkomst] || 'overgeslagen';
+      const ding = voorstel || bes.kans || (vk ? [...vk.tegen].filter(t => !t.geblokkeerd).sort((a, b) => b.ev - a.ev)[0] : null);
+      const sig = ding ? signaalVan(ding.asset, ding.actie === 'VERKOOP' ? 'neer' : 'op') : [];
+      const rij = besluitVanZitting({ roundId: round.id, nu, voorstel, kans: bes.kans, beste: bes.kans ? null : ding, uitkomst: bUit, stemmen: bes.stemmen, stemmers: bes.stemmers, nodig: bes.nodig, voor, gestopt: bes.gestopt,
+        traders: actief, uitleg, trade, echt: bes.echt, signalen: sig, prijs: ding ? prijzen[ding.asset] ?? ding.prijs ?? null : null,
+        overgeslagenReden: bUit === 'overgeslagen' ? geenTekst : null });
+      if (rij.asset) await bewaarBesluit(db, rij);
     }
 
     // 10. Opslaan (met de koersen van nu, zodat de zittingscheck kan zien wat er sindsdien bewoog)

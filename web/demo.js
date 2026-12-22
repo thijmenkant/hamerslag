@@ -270,3 +270,30 @@ export const DEMO_MESSAGES = [
 
 // Gemiste kansen (voorbeeld): ideeën die de verkenner tegenhield, 3 dagen later nagekeken
 export const DEMO_IDEEEN = ['SOL', 'AVAX', 'LINK', 'DOGE', 'ADA', 'XRP', 'DOT', 'SOL', 'ETH', 'NEAR', 'ATOM', 'LTC'].map((asset, i) => ({ asset, actie: 'KOOP', status: 'tegengehouden', goed: [1, 5, 9].includes(i), na3_rendement: [1, 5, 9].includes(i) ? 0.031 : -0.012, t: new Date(NU - (i + 3) * 86400000).toISOString() }));
+
+// Fase 2: elk besluit met het waarom, en wat Hamerslag leerde
+const tt = uur => new Date(NU - uur * 3600000).toISOString();
+const lijstStem = v => ['daan', 'sven', 'lisa', 'noor', 'ruben', 'yara', 'mark', 'sanne', 'femke', 'joost'].map((id, i) => ({ id, naam: id[0].toUpperCase() + id.slice(1), stem: i < v ? 'VOOR' : 'TEGEN' }));
+export const DEMO_BESLUITEN = [
+  { id: 6, t: tt(0.4), soort: 'zitting', round_id: 412, opdracht_id: 7, asset: 'AVAX', actie: 'KOOP', uitkomst: 'aangenomen', echt: true, bron: 'terugval', prijs: 21.4, stop: 0.10, doel: 0.20, kans: 0.52,
+    reden: 'Avalanche zakte flink terwijl de markt bang is; vaak veert hij dan terug. Het parlement kocht, en het staat voor jou klaar.',
+    redenen: ['Aanleiding: Avalanche zakte 14% in een week, terwijl de lange trend nog omhoog wijst.', 'In de afgelopen 2 jaar kwam bij AVAX in 52 van de 100 vergelijkbare gevallen eerst het doel (+20,0%) en pas daarna de verkoopgrens (−10%).', 'Past in je plan: koop €120 AVAX, pas na jouw tik.'],
+    som: { bedrag: 120, kans: 0.52, goed: 23.4, mis: -12.6, kosten: 0.6, verwacht: 6.12 }, signalen: ['rsi', 'stemming'],
+    stemmen: { voor: 7, tegen: 3, nodig: 6, totaal: 10, gestopt: false, lijst: lijstStem(7), beste: { voor: { id: 'lisa', naam: 'Lisa', tekst: 'De RSI staat op 31: zo laag kwam hij dit jaar drie keer, en alle drie de keren veerde hij binnen twee weken terug.' }, tegen: { id: 'daan', naam: 'Daan', tekst: 'De hele markt is bang. Als Bitcoin verder zakt, gaat Avalanche harder mee omlaag.' } } } },
+  { id: 5, t: tt(3), soort: 'zitting', round_id: 409, asset: 'SOL', actie: 'KOOP', uitkomst: 'gestopt', echt: false, bron: 'nieuws', prijs: 104.1, stop: 0.08, doel: 0.15, kans: 0.47,
+    reden: 'Na de eerste stemronde was het al duidelijk: 1 van 5 voor, 6 nodig.', redenen: ['Aanleiding: nieuws over een Solana-ETF.', 'In de afgelopen 2 jaar kwam bij SOL in 47 van de 100 vergelijkbare gevallen eerst het doel (+15,0%) en pas daarna de verkoopgrens (−8%).'],
+    som: { bedrag: 300, kans: 0.47, goed: 43.5, mis: -25.5, kosten: 1.5, verwacht: 8.93 }, signalen: ['nieuws'],
+    stemmen: { voor: 1, tegen: 4, nodig: 6, totaal: 5, gestopt: true, lijst: lijstStem(1).slice(0, 5), beste: { voor: { id: 'sven', naam: 'Sven', tekst: 'Een ETF brengt nieuw geld binnen.' }, tegen: { id: 'noor', naam: 'Noor', tekst: 'Dit nieuws was gisteren al bekend en zit al in de koers.' } } } },
+  { id: 4, t: tt(6), soort: 'zitting', round_id: 405, asset: 'BTC', actie: 'KOOP', uitkomst: 'overgeslagen', echt: false, bron: null, prijs: 81100, reden: 'De verkenner vond geen kans met een positieve rekensom (38 munten bekeken). Geen debat: dat scheelt kosten.', redenen: [], som: null, stemmen: null, signalen: [] },
+  { id: 3, t: tt(30), soort: 'zitting', round_id: 398, opdracht_id: 6, asset: 'LINK', actie: 'KOOP', uitkomst: 'aangenomen', echt: true, bron: 'trend', prijs: 13.9, stop: 0.10, doel: 0.20, kans: 0.55,
+    reden: 'Chainlink zit in een stijgende trend. Het parlement kocht, en jij zei ja.', redenen: ['Aanleiding: boven het 50- en 200-dagen gemiddelde, en de maand omhoog.', 'In de afgelopen 2 jaar kwam bij LINK in 55 van de 100 vergelijkbare gevallen eerst het doel (+20,0%) en pas daarna de verkoopgrens (−10%).', 'Past in je plan: koop €85 LINK, pas na jouw tik.'],
+    som: { bedrag: 85, kans: 0.55, goed: 16.58, mis: -8.93, kosten: 0.43, verwacht: 5.1 }, signalen: ['trend'],
+    stemmen: { voor: 8, tegen: 2, nodig: 6, totaal: 10, gestopt: false, lijst: lijstStem(8), beste: { voor: { id: 'ruben', naam: 'Ruben', tekst: 'Trend omhoog en steeds meer volume: dat houdt vaak een paar weken aan.' }, tegen: { id: 'daan', naam: 'Daan', tekst: 'Al 30% gestegen deze maand; de makkelijke winst is gehaald.' } } } },
+  { id: 2, t: tt(24 * 9), soort: 'spaarpot', opdracht_id: 3, asset: 'BTC', actie: 'KOOP', uitkomst: 'voorgelegd', echt: true, bron: 'Instapplan stap 1 van 4', prijs: 78500, reden: 'Stap 1 van je instapplan: in 4 stapjes over 3 weken je spaarpot vullen.', redenen: ['Stap 1 van je instapplan: in 4 stapjes over 3 weken je spaarpot vullen.', 'Volgens je plan: de spaarpot is 50% van je geld, voor maanden tot jaren.'], som: null, stemmen: null, signalen: [] },
+  { id: 1, t: tt(24 * 12), soort: 'zitting', round_id: 340, asset: 'ETH', actie: 'KOOP', uitkomst: 'afgewezen', echt: false, bron: 'trend', prijs: 2890, stop: 0.10, doel: 0.20, kans: 0.5, reden: 'Niet genoeg helpers waren overtuigd: 4 van 10 voor, 6 nodig.', redenen: ['Aanleiding: Ethereum brak door het 50-dagen gemiddelde.'],
+    som: { bedrag: 150, kans: 0.5, goed: 29.25, mis: -15.75, kosten: 0.75, verwacht: 6.75 }, signalen: ['trend'], na7: 0.074, goed7: false, goed: false, volg: { hoogste: 0.081, laagste: -0.012 },
+    stemmen: { voor: 4, tegen: 6, nodig: 6, totaal: 10, gestopt: false, lijst: lijstStem(4), beste: { voor: { id: 'lisa', naam: 'Lisa', tekst: 'Een doorbraak met veel volume.' }, tegen: { id: 'noor', naam: 'Noor', tekst: 'Te vroeg; wacht op bevestiging.' } } } },
+];
+export const DEMO_LEREN = { week: '2026-W52', kansFactor: 0.95, gewichten: { lisa: 1.1, sven: 0.9 }, nagekeken: 34,
+  lessen: [{ sleutel: 'KOOP|trend', tekst: 'Kopen na een stijgende trend ging 9 van de 12 keer goed.', goed: 9, n: 12, richting: 1 }, { sleutel: 'KOOP|nieuws', tekst: 'Kopen na een nieuwsbericht ging 3 van de 10 keer goed.', goed: 3, n: 10, richting: -1 }],
+  samenvatting: { week: '2026-W52', tekst: 'dat kopen na nieuws vaak te laat is: het nieuws zit dan al in de koers.', ai: true } };

@@ -344,6 +344,12 @@ const verwerk = (ref, o) => { const e = ref.saldo.find(x => x.sym === 'EUR'); e.
   assert.ok(o.signalen.length >= 2);
   assert.ok(meldingen.some(m => /wil je dit ook\?/.test(m.titel) && /koop €450 SOL/.test(m.tekst)));
   assert.ok(db.data.messages.some(m => /Voorgelegd voor je echte geld: koop €450 SOL \(verkoopgrens €90, schuift mee omhoog\)/.test(m.text)));
+  // het waarom (fase 2): één besluit voor deze zitting, gekoppeld aan het voorstel voor jou
+  const bz = db.data.besluiten.filter(b => b.soort === 'zitting');
+  assert.equal(bz.length, 1, 'één besluit per zitting');
+  assert.equal(bz[0].uitkomst, 'aangenomen'); assert.equal(bz[0].asset, 'SOL'); assert.equal(bz[0].echt, true); assert.equal(bz[0].opdracht_id, o.id);
+  assert.equal(bz[0].stemmen.voor, 8); assert.ok(bz[0].stemmen.beste.voor?.tekst, 'het beste argument voor staat erbij');
+  assert.ok(bz[0].redenen.some(r => /Past in je plan/.test(r)));
   // VERPLICHT: zonder jouw tik geen order
   geplaatst.length = 0; stops.length = 0;
   const ref = { saldo: [{ sym: 'EUR', aantal: 1350, vrij: 1350 }, { sym: 'BTC', aantal: 0.013125, vrij: 0.013125 }, { sym: 'ETH', aantal: 0.2, vrij: 0.2 }] };

@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { ADVIES, ECHT } from './config.js';
 import { isKern, maxVoorMunt, zetSpaarpot } from './plan.js';
 import { fetchBitvavo } from './sources.js';
+import { besluitVanOpdracht, bewaarBesluit } from './besluiten.js';
 import { bitvavoSaldo, bitvavoMarkt, plaatsOrder, plaatsStopLoss, orderStatus, annuleerOrder } from './bitvavo.js';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -74,6 +75,8 @@ export async function maakOpdracht(db, rij, nu = new Date()) {
   const open = await db.opdrachtenMetStatus(['voorstel']).catch(() => []);
   for (const o of open.filter(o => o.asset === rij.asset)) await db.updateOpdracht(o.id, { status: 'vervangen', reden: 'Er is een nieuwer voorstel voor deze munt.' });
   const [r] = await db.insertOpdracht([{ status: 'voorstel', alles: false, reden: null, markt: `${rij.asset}-EUR`, geldig_tot: new Date(nu.getTime() + ADVIES.voorstelUren * 3600e3).toISOString(), ...rij }]);
+  // Het waarom (hoofdstuk 6): voorstellen uit een zitting krijgen hun besluit in de zitting zelf
+  if (!(r || rij).round_id) await bewaarBesluit(db, besluitVanOpdracht(r || rij, nu));
   return r || rij;
 }
 

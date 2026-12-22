@@ -125,6 +125,9 @@ assert.equal(r1.uitkomst, 'UITGEVOERD');
 assert.equal(r1.trade.asset, 'ETH');
 assert.ok(d.state.cash < 1000 && d.state.positions.ETH.qty > 0, 'portefeuille bijgewerkt');
 assert.equal(d.snapshots.length, 1);
+// het waarom (fase 2): één besluit per zitting; leren draait wekelijks (nog niets: minder dan 30 nagekeken)
+assert.equal(d.besluiten.length, 1); assert.equal(d.besluiten[0].uitkomst, 'aangenomen'); assert.equal(d.besluiten[0].asset, 'ETH'); assert.equal(d.besluiten[0].stemmen.voor, 6);
+assert.match(d.state.leren.samenvatting.tekst, /^nog niets/);
 assert.ok(belang('Russia threatens attack') > belang('Apple earnings'), 'oorlogsnieuws weegt zwaarder');
 
 // Tweede ronde 72,5 uur later: ETH 1% hoger → wie VOOR stemde had gelijk (beoordelen na 3 dagen)

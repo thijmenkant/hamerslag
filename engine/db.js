@@ -101,11 +101,16 @@ function supabaseDb(base, key) {
     insertIdeeen: rows => insert('ideeen', rows),
     ideeenTeBeoordelen: tot => req('GET', `ideeen?select=*&goed=is.null&t=lte.${encodeURIComponent(tot)}&order=id.asc&limit=200`),
     updateIdee: (id, patch) => req('PATCH', `ideeen?id=eq.${id}`, patch, 'return=minimal'),
+    // Elk besluit met het waarom, en later: was het goed? (fase 2)
+    insertBesluit: async row => (await insert('besluiten', [row]))[0],
+    updateBesluit: (id, patch) => req('PATCH', `besluiten?id=eq.${id}`, patch, 'return=minimal'),
+    besluitenTeVolgen: sinds => req('GET', `besluiten?select=*&t=gte.${encodeURIComponent(sinds)}&klaar=is.false&order=id.asc&limit=500`),
+    besluitenNagekeken: sinds => req('GET', `besluiten?select=*&t=gte.${encodeURIComponent(sinds)}&goed=not.is.null&order=id.asc&limit=1000`),
   };
 }
 
 export function geheugenDb() {
-  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [], adviezen: [], profiel: null, mijnBezit: null, opdrachten: [], ideeen: [] };
+  const d = { state: null, traders: [], market: [], rounds: [], sources: [], messages: [], trades: [], snapshots: [], headlines: [], voorzittingen: [], verzoeken: [], live: null, liveLog: [], dagvoorspelling: [], voorspellingen: [], adviezen: [], profiel: null, mijnBezit: null, opdrachten: [], ideeen: [], besluiten: [] };
   let rid = 0;
   return {
     soort: 'geheugen', data: d,
@@ -161,5 +166,9 @@ export function geheugenDb() {
     insertIdeeen: async rows => { const uit = rows.map(r => ({ id: d.ideeen.length + 1, ...r })); for (const r of uit) { r.id = d.ideeen.length + 1; d.ideeen.push(r); } return uit; },
     ideeenTeBeoordelen: async tot => d.ideeen.filter(x => x.goed == null && x.t <= tot),
     updateIdee: async (id, patch) => { Object.assign(d.ideeen.find(x => x.id === id), patch); },
+    insertBesluit: async row => { const r = { id: d.besluiten.length + 1, klaar: false, ...row }; d.besluiten.push(r); return r; },
+    updateBesluit: async (id, patch) => { Object.assign(d.besluiten.find(x => x.id === id), patch); },
+    besluitenTeVolgen: async sinds => d.besluiten.filter(x => !x.klaar && (x.t || '') >= sinds),
+    besluitenNagekeken: async sinds => d.besluiten.filter(x => x.goed != null && (x.t || '') >= sinds),
   };
 }

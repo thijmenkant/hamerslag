@@ -806,3 +806,65 @@ nav.tabs a{overflow:hidden;white-space:nowrap;-webkit-user-select:none;user-sele
 .ko-rij i{height:8px;border-radius:4px;background:var(--line2,#E5E7EB);position:relative;overflow:hidden}.ko-rij u{position:absolute;left:0;top:0;bottom:0;background:var(--iris);border-radius:4px}
 .ko-rij b{text-align:right;font-variant-numeric:tabular-nums}
 nav.tabs a{min-width:64px}
+
+/* ---------- Het waarom (fase 2) ---------- */
+.dot.paars{background:#7C3AED;box-shadow:0 0 0 0 rgba(124,58,237,.5)}
+.leer-regel{display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.45;padding:12px 14px;border-radius:14px;background:#F5F3FF;border:1px solid #DDD6FE;margin:0 0 12px}
+.leer-regel .dot{flex:none;margin-top:7px}
+.card-b.leer ul{margin:4px 0 10px;padding-left:4px;list-style:none;font-size:16px;line-height:1.5}
+.card-b.leer li{margin:6px 0}
+.klein{font-size:13px}
+.lees{font-size:16px;line-height:1.5;margin:0 2px 12px}
+.terug{display:inline-block;font-size:15px;padding:10px 0;min-height:44px}
+.bsl-rij .nm b{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.bsl-rij .nm span{font-size:14px;line-height:1.4}
+.waarom .card-b{font-size:16px;line-height:1.55}
+.waarom .card-b p{margin:0 0 10px}
+.waarom .card-b ul{margin:0;padding-left:20px}
+.waarom .card-b li{margin:0 0 8px}
+.waarom h2 .nr{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--soft);border:1px solid var(--line);font-size:13px;margin-right:8px}
+.waarom .groot .tag{font-size:13px;padding:5px 10px}
+.waarom .jij{font-weight:700}
+.som{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.som div{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.som span{font-size:13px;color:var(--mut)}
+.som b{font-size:19px}
+.stembalk{display:flex;gap:4px;margin:4px 0 12px}
+.stembalk i{flex:1;height:14px;border-radius:5px}
+.stembalk i.v{background:#10B981}.stembalk i.t{background:#F97316}
+.arg{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;margin-bottom:8px}
+.arg.v{background:#E7F8F1}.arg.t{background:#FFF1E6}
+.arg b{font-size:14px}
+.waarom-link{display:inline-block;margin-top:6px;font-weight:700;color:#6D28D9;font-size:15px;padding:6px 0}
+
+/* ---------- Fase 3: de oma-test. Grote letters (16-17px) en grote knoppen (min 56px) op Home, Mijn geld en het waarom ---------- */
+html,body{font-size:16px}
+nav.tabs a{min-height:56px;font-size:12px}
+.btn{min-height:56px;font-size:16px}
+.adv-opdr-knop button{min-height:56px;font-size:16px;padding:10px 20px;border-radius:14px}
+.adv-opdr{font-size:15px;padding:14px}
+.adv-opdr>div:first-child span{font-size:14px}
+.adv-opdr.open b{font-size:17px}
+.waarom-link{min-height:44px;display:inline-flex;align-items:center}
+#v-home .row .nm b,#v-echt .row .nm b,#v-besluiten .row .nm b{font-size:16px}
+#v-home .row .nm span,#v-echt .row .nm span,#v-besluiten .row .nm span{font-size:14px}
+#v-home .row,#v-echt .row,#v-besluiten .row{min-height:64px}
+#v-home .card-h h2,#v-echt .card-h h2{font-size:18px}
+#v-home .sectie,#v-echt .sectie{font-size:13px}
+#v-echt .row .px b{font-size:16px}#v-echt .row .px span{font-size:14px}
+#v-echt .chip{font-size:14px}
+#v-echt .adv-uitleg,#v-echt .adv-uitleg li{font-size:16px;line-height:1.55}
+#v-echt .mut.adv-klein{font-size:14px}
+.oma .ev-kop{font-size:16px}.oma .ev-kop em{font-size:14px}
+.oma .ek-top{font-size:15px}
+.leer-regel{font-size:17px}
+/* het grote getal op Home */
+.held{display:flex;flex-direction:column;gap:6px;padding:20px;color:var(--tx)}
+.held .eyebrow{font-size:13px}
+.held-getal{font-family:var(--head);font-size:44px;font-weight:700;letter-spacing:-.02em;line-height:1.05}
+.held-r{font-size:17px;font-weight:700}
+.held-m{font-size:15px;color:var(--mut)}
+.held svg{width:100%;height:56px;margin-top:6px}
+.held-link{font-size:16px;font-weight:700;color:#C2410C;min-height:44px;display:flex;align-items:center}
+.home.oma{display:flex;flex-direction:column;gap:12px;max-width:720px;margin:0 auto}
+.home.oma>.card,.home.oma>.sectie{margin:0}
