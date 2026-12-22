@@ -878,3 +878,4 @@ nav.tabs a{min-height:56px;font-size:12px}
 .oma-form .adv-keus input{width:22px;height:22px;accent-color:var(--iris)}
 .oma-form legend{font-size:16px;font-weight:700;margin-bottom:6px}
 .oma-form #profielMelding{font-size:16px}
+.btn.uit{background:#fff;color:var(--red);border:1px solid #FECDD3}

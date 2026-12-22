@@ -20,6 +20,39 @@ export async function session() {
   return data.session;
 }
 
+// ---------- Tweestapsverificatie (code-app zoals Google Authenticator), via Supabase ----------
+// stand: 'uit' (geen code-app), 'nodig' (wel ingesteld, maar deze sessie heeft de code nog niet gegeven), 'ok'
+export async function mfaStand() {
+  if (!isLive()) return { stand: 'uit', demo: true };
+  const c = await client();
+  const [{ data: a, error: e1 }, { data: f, error: e2 }] = await Promise.all([c.auth.mfa.getAuthenticatorAssuranceLevel(), c.auth.mfa.listFactors()]);
+  if (e1) throw e1; if (e2) throw e2;
+  const factor = (f?.totp || []).find(x => x.status === 'verified') || null;
+  const stand = !factor ? 'uit' : a.currentLevel === 'aal2' ? 'ok' : 'nodig';
+  return { stand, factor };
+}
+// Stap 1 van aanzetten: QR-code en geheime sleutel voor de code-app
+export async function mfaAanmelden() {
+  const c = await client();
+  const { data: f } = await c.auth.mfa.listFactors();
+  for (const x of (f?.all || []).filter(x => x.factor_type === 'totp' && x.status !== 'verified')) await c.auth.mfa.unenroll({ factorId: x.id });   // half afgemaakte poging opruimen
+  const { data, error } = await c.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Hamerslag ' + new Date().toISOString().slice(0, 10) });
+  if (error) throw error;
+  return { id: data.id, qr: data.totp.qr_code, geheim: data.totp.secret };
+}
+// De 6 cijfers uit de code-app controleren (bij aanzetten en bij elke keer inloggen)
+export async function mfaCode(factorId, code) {
+  const c = await client();
+  const { error } = await c.auth.mfa.challengeAndVerify({ factorId, code: String(code).replace(/\D/g, '') });
+  if (error) throw error;
+}
+export async function mfaUit(factorId) {
+  const c = await client();
+  const { error } = await c.auth.mfa.unenroll({ factorId });
+  if (error) throw error;
+  await c.auth.refreshSession();
+}
+
 export async function login(email, password) {
   const c = await client();
   const { error } = await c.auth.signInWithPassword({ email, password });

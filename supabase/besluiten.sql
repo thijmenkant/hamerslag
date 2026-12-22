@@ -34,3 +34,6 @@ create policy "besluiten lezen" on besluiten for select to authenticated using (
 grant select on besluiten to authenticated;
 grant all on besluiten to service_role;
 grant usage, select on all sequences in schema public to service_role;
+
+-- Supabase de nieuwe tabel meteen laten zien aan de app (anders soms pas na een paar minuten)
+notify pgrst, 'reload schema';

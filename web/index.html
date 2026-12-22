@@ -96,6 +96,17 @@
   </form>
 </div>
 
+<div id="mfa" class="login" hidden>
+  <form id="mfaForm">
+    <div class="brand" style="margin-bottom:6px"><img class="logo" src="icon.svg" alt=""><div><h1>Hamerslag</h1><small>Tweestapsverificatie</small></div></div>
+    <p style="font-size:16px;line-height:1.45">Open je code-app en typ de 6 cijfers voor Hamerslag.</p>
+    <input id="mfaIn" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" placeholder="123456" aria-label="Code uit je code-app" style="font-size:24px;letter-spacing:.3em;text-align:center;min-height:56px">
+    <button class="btn" type="submit">Verder</button>
+    <span id="mfaErr" class="dn" style="font-size:15px"></span>
+    <button type="button" id="mfaUitlog" class="mut" style="font-size:14px;min-height:44px">Uitloggen</button>
+  </form>
+</div>
+
 <script type="module" src="app.js"></script>
 </body>
 </html>

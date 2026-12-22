@@ -1,5 +1,5 @@
 import { avatarUrl } from './avatar.js';
-import { laad, abonneer, isLive, session, login, bronnenVoorRonde, laadRonde, stelVraag, laadVragen, laadNu, bewaarAbonnement, verwijderAbonnement, laadAdvies, stelAdviesVraag, bewaarProfiel, beslisOpdracht } from './data.js';
+import { laad, abonneer, isLive, session, login, bronnenVoorRonde, laadRonde, stelVraag, laadVragen, laadNu, bewaarAbonnement, verwijderAbonnement, laadAdvies, stelAdviesVraag, bewaarProfiel, beslisOpdracht, mfaStand, mfaAanmelden, mfaCode, mfaUit, logout } from './data.js';
 import { Speler } from './player.js';
 
 // ---------- helpers ----------
@@ -1507,8 +1507,39 @@ async function renderInstellingen() {
   const el = $('#v-instellingen');
   if (!A) { el.innerHTML = '<h2 class="pagetitle">Instellingen</h2><div class="card"><div class="card-b mut">Laden…</div></div>'; try { A = await laadAdvies(); } catch (e) { el.innerHTML = `<h2 class="pagetitle">Instellingen</h2><div class="alarm oranje"><b>Laden lukte niet</b>${esc(e.message)}</div>`; return; } }
   profielOpen = true;
-  el.innerHTML = `<h2 class="pagetitle">Instellingen</h2>${profielKaart()}`;
+  el.innerHTML = `<h2 class="pagetitle">Instellingen</h2>${profielKaart()}<div id="mfaKaart"></div>`;
   koppelProfiel(renderInstellingen);
+  tekenMfa();
+}
+// Tweestapsverificatie aan/uit (Meer → Instellingen)
+async function tekenMfa(stap = null) {
+  const el = $('#mfaKaart'); if (!el) return;
+  const kaart = inhoud => `<div class="card oma"><div class="card-h"><h2>Inloggen met code-app</h2></div><div class="card-b oma-form">${inhoud}</div></div>`;
+  if (!isLive()) { el.innerHTML = kaart('<p class="mut">Werkt alleen in de echte app (niet in de demo).</p>'); return; }
+  let m; try { m = await mfaStand(); } catch (e) { el.innerHTML = kaart(`<p class="dn">Kon de stand niet ophalen: ${esc(e.message)}</p>`); return; }
+  if (stap) {   // bezig met aanzetten: QR-code laten scannen
+    el.innerHTML = kaart(`<p>1. Open je code-app (bijv. Google Authenticator of Microsoft Authenticator) en scan deze code:</p>
+      <img src="${esc(stap.qr)}" alt="QR-code voor je code-app" style="width:200px;height:200px;background:#fff;border-radius:12px;align-self:center">
+      <p class="mut klein">Lukt scannen niet (je zit op dezelfde telefoon)? Kies in de app "sleutel invoeren" en typ: <b style="word-break:break-all;font-family:var(--mono)">${esc(stap.geheim)}</b></p>
+      <label>2. Typ de 6 cijfers die de app nu laat zien <input id="mfaNieuw" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font-size:22px;letter-spacing:.3em;text-align:center;min-height:56px;width:100%;margin-top:6px;border-radius:12px;border:1px solid var(--line2)"></label>
+      <button class="btn" id="mfaBevestig" type="button">Aanzetten</button><span id="mfaMeld" role="status"></span>`);
+    $('#mfaBevestig').onclick = async () => {
+      const meld = $('#mfaMeld'); meld.textContent = 'Controleren…'; meld.className = '';
+      try { await mfaCode(stap.id, $('#mfaNieuw').value); meld.textContent = 'Aan! Voortaan vraagt Hamerslag bij het inloggen ook om de code.'; meld.className = 'up'; setTimeout(() => tekenMfa(), 1500); }
+      catch { meld.textContent = 'Die code klopt niet. Typ de nieuwste code uit de app.'; meld.className = 'dn'; }
+    };
+    return;
+  }
+  if (m.stand === 'uit') {
+    el.innerHTML = kaart(`<p>Staat <b>uit</b>. Zet het aan: dan heb je naast je wachtwoord ook de 6 cijfers uit een code-app op je telefoon nodig. Zo kan niemand met alleen je wachtwoord bij je geld-knoppen.</p><button class="btn" id="mfaAan" type="button">Code-app instellen</button><span id="mfaMeld" role="status"></span>`);
+    $('#mfaAan').onclick = async () => { try { tekenMfa(await mfaAanmelden()); } catch (e) { $('#mfaMeld').textContent = 'Lukte niet: ' + e.message; $('#mfaMeld').className = 'dn'; } };
+  } else {
+    el.innerHTML = kaart(`<p><span class="tag VOOR">AAN</span> Bij het inloggen vraagt Hamerslag om de code uit je code-app.</p><button class="btn uit" id="mfaWeg" type="button">Uitzetten</button><span id="mfaMeld" role="status"></span>`);
+    $('#mfaWeg').onclick = async () => {
+      if (!confirm('Code-app uitzetten?\n\nDaarna is alleen je wachtwoord genoeg om in te loggen.')) return;
+      try { await mfaUit(m.factor.id); tekenMfa(); } catch (e) { $('#mfaMeld').textContent = 'Lukte niet: ' + e.message; $('#mfaMeld').className = 'dn'; }
+    };
+  }
 }
 function renderAdvies() {
   if (!A) return;
@@ -1617,15 +1648,31 @@ async function start() {
   });
 }
 
+// Na het wachtwoord: staat tweestapsverificatie aan, dan eerst de 6 cijfers uit de code-app
+async function naInloggen() {
+  let m = null;
+  try { m = await mfaStand(); } catch (e) { console.error(e); }
+  if (m?.stand !== 'nodig') { start(); return; }
+  $('#mfa').hidden = false; $('#mfaIn').focus();
+  $('#mfaUitlog').onclick = async () => { await logout(); location.reload(); };
+  $('#mfaForm').onsubmit = async e => {
+    e.preventDefault(); const err = $('#mfaErr'); err.textContent = '';
+    const b = e.target.querySelector('button[type=submit]'); b.disabled = true; b.textContent = 'Controleren…';
+    try { await mfaCode(m.factor.id, $('#mfaIn').value); $('#mfa').hidden = true; start(); }
+    catch (x) { err.textContent = 'Die code klopt niet (of is verlopen). Probeer de nieuwe code.'; $('#mfaIn').value = ''; $('#mfaIn').focus(); }
+    b.disabled = false; b.textContent = 'Verder';
+  };
+}
 (async function boot() {
   if (isLive() && !(await session())) {
     $('#login').hidden = false;
     $('#loginForm').onsubmit = async e => {
       e.preventDefault(); $('#loginErr').textContent = '';
-      try { await login($('#em').value, $('#pw').value); $('#login').hidden = true; start(); }
+      try { await login($('#em').value, $('#pw').value); $('#login').hidden = true; naInloggen(); }
       catch (err) { $('#loginErr').textContent = 'Inloggen mislukt: ' + (err.message || 'controleer je gegevens'); }
     };
     return;
   }
+  if (isLive()) { const m = await mfaStand().catch(() => null); if (m?.stand === 'nodig') { naInloggen(); return; } }
   start().catch(e => { console.error(e); $('#status').textContent = 'Fout bij laden'; $('#v-home').classList.add('on'); $('#v-home').innerHTML = `<div class="card"><div class="card-b">Kon de data niet laden: ${esc(e.message)}</div></div>`; });
 })();
