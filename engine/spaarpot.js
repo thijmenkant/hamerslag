@@ -42,7 +42,7 @@ export function kandidaten({ markt = {}, bv = {}, nu = new Date() }) {
 }
 
 export function kiesPrompt(lijst, vorige) {
-  return `Je beheert de SPAARPOT van een particuliere belegger: 50% van zijn crypto-geld op Bitvavo, voor maanden tot jaren, zonder verkopen op korte termijn.
+  return `Je beheert de SPAARPOT van een particuliere belegger: ${Math.round(ECHT.spaarpot * 100)}% van zijn crypto-geld op Bitvavo, voor maanden tot jaren, zonder verkopen op korte termijn.
 Regels: Bitcoin is minstens de helft van de spaarpot. Daarnaast hooguit 3 andere munten uit deze lijst (die voldoen al aan: top 10, minstens 4 jaar oud, goed verhandelbaar, geen stablecoin). Een andere munt krijgt minstens 10% van de spaarpot. Alleen Bitcoin mag ook.
 Denk logisch na: spreiding helpt alleen als een munt een eigen, blijvende reden van bestaan heeft. Wissel niet zonder duidelijke reden: elke wissel kost handelskosten.
 
