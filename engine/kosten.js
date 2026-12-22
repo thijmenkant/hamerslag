@@ -16,7 +16,10 @@ export function kostenVan(staat, nu = new Date(), usdEur) {
   const k = staat.kosten;
   if (usdEur) k.usdEur = usdEur;
   k.usdEur ||= 0.93;
-  k.budget = budgetVoor(maand);
+  // Eenmalig extra (CONFIG.extraBudget): telt vanaf wat er al uitgegeven was toen het erbij kwam.
+  const extra = CONFIG.extraBudget?.[maand] || 0;
+  if (extra && k.extraVanaf == null) k.extraVanaf = Math.max(CONFIG.budgetEur, k.eur || 0);
+  k.budget = extra ? r2(k.extraVanaf + extra) : CONFIG.budgetEur;
   k.reserve = CONFIG.adviesReserve;
   k.onderdelen ||= {};
   const g = grenzen(k);
@@ -41,12 +44,10 @@ export function boek(staat, per, nu = new Date()) {
   return k;
 }
 
-// Budget van een maand: het vaste budget plus eventueel eenmalig extra (CONFIG.extraBudget).
-export const budgetVoor = maand => CONFIG.budgetEur + (CONFIG.extraBudget?.[maand] || 0);
 
 // Wat mag er nog? De spaarstand rekent altijd met het vaste budget: extra geld maakt hem niet minder zuinig.
 export function grenzen(k) {
-  const eur = k?.eur || 0, budget = budgetVoor(k?.maand), reserve = CONFIG.adviesReserve;
+  const eur = k?.eur || 0, budget = k?.budget || CONFIG.budgetEur, reserve = CONFIG.adviesReserve;
   return {
     zittingenDicht: eur >= budget - reserve,
     allesDicht: eur >= budget,
