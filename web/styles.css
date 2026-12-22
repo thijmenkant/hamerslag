@@ -868,3 +868,13 @@ nav.tabs a{min-height:56px;font-size:12px}
 .held-link{font-size:16px;font-weight:700;color:#C2410C;min-height:44px;display:flex;align-items:center}
 .home.oma{display:flex;flex-direction:column;gap:12px;max-width:720px;margin:0 auto}
 .home.oma>.card,.home.oma>.sectie{margin:0}
+/* simpele instellingen (oma-test) */
+.oma-form{display:flex;flex-direction:column;gap:14px;font-size:16px}
+.oma-form label{font-size:16px}
+.oma-form input[type=number]{display:block;width:100%;margin-top:6px;min-height:52px;font-size:18px;padding:10px 14px;border-radius:12px;border:1px solid var(--line2)}
+.oma-form .adv-check{display:flex;gap:12px;align-items:flex-start;min-height:56px;padding:12px;border:1px solid var(--line);border-radius:14px;line-height:1.45}
+.oma-form .adv-check input{width:24px;height:24px;flex:none;margin-top:1px;accent-color:var(--iris)}
+.oma-form .adv-keus{min-height:56px;font-size:16px}
+.oma-form .adv-keus input{width:22px;height:22px;accent-color:var(--iris)}
+.oma-form legend{font-size:16px;font-weight:700;margin-bottom:6px}
+.oma-form #profielMelding{font-size:16px}

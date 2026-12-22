@@ -565,7 +565,7 @@ function renderHome() {
   ${g ? `<div class="alarm ${g.niveau}"><b>${esc(g.titel)}</b><span>${esc(g.tekst)}</span></div>` : ''}
   ${welkomKaart()}
   <div id="meldBalk">${meldingenKaart(true)}</div>
-  ${echtAan() ? geldHeld() : `<div class="card"><div class="card-b lees">Nog geen Bitvavo gekoppeld. Ga naar <a href="#advies">Meer → Advies en instellingen</a> en vul je profiel in; de sleutel zet je zelf in GitHub (BITVAVO_KEY en BITVAVO_SECRET).</div></div>`}
+  ${echtAan() ? geldHeld() : `<div class="card"><div class="card-b lees">Nog geen Bitvavo gekoppeld. Ga naar <a href="#instellingen">Meer → Instellingen</a>; de sleutel zet je zelf in GitHub (BITVAVO_KEY en BITVAVO_SECRET).</div></div>`}
   ${echtAan() ? wachtKaart() : ''}
   ${leerRegel()}
   ${echtAan() ? `<span class="sectie">Je plan</span>${echtKortKaart()}` : ''}
@@ -589,7 +589,8 @@ function renderMeer() {
   const rij = (href, titel, uitleg) => `<a class="row meer-rij" href="${href}"><div class="nm"><b>${titel}</b><span>${uitleg}</span></div><span class="mut">›</span></a>`;
   const k = D.state?.kosten;
   $('#v-meer').innerHTML = `<h2 class="pagetitle">Meer</h2><div class="card">
-    ${rij('#advies', 'Advies en instellingen', 'Stel een vraag over je geld, je profiel, Uitvoeren aan/uit')}
+    ${rij('#instellingen', 'Instellingen', 'Max per order, risico, Uitvoeren, seintjes')}
+    ${rij('#advies', 'Advies vragen', 'Stel een vraag over je eigen geld')}
     ${rij('#besluiten', 'Alle besluiten', 'Elk besluit met het waarom')}
     ${rij('#traders', 'De helpers', 'De 10 AI-helpers: hoe vaak ze gelijk hebben')}
     ${rij('#voorspel', 'Voorspel', voorspellerPauze() ? 'Staat op pauze' : 'De dagvoorspelling')}
@@ -1159,7 +1160,7 @@ function renderBesluit(id) {
 
 // ---------- router ----------
 // Onderbalk: Home · Mijn geld · Parlement · Markt · Meer (fase 3). Advies en instellingen staan onder Meer. Oude adressen (#portefeuille) blijven werken.
-const KNOP_VAN = { home: 'home', echt: 'echt', parlement: 'parlement', portefeuille: 'parlement', zaal: 'parlement', traders: 'parlement', markt: 'markt', advies: 'meer', meer: 'meer', voorspel: 'meer', bronnen: 'meer' };
+const KNOP_VAN = { home: 'home', echt: 'echt', parlement: 'parlement', portefeuille: 'parlement', zaal: 'parlement', traders: 'parlement', markt: 'markt', advies: 'meer', instellingen: 'meer', meer: 'meer', voorspel: 'meer', bronnen: 'meer' };
 function route() {
   const h = tabVan();
   if (h === 'besluiten' || h.startsWith('besluit/')) {   // het waarom: hoort bij het parlement
@@ -1176,7 +1177,7 @@ function route() {
   sluitZaal();
   const view = tab === 'parlement' ? 'portefeuille' : tab;
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + view));
-  ({ home: renderHome, echt: renderEchtPortefeuille, parlement: renderPortefeuille, portefeuille: renderPortefeuille, markt: renderMarktView, bronnen: renderBronnen, voorspel: renderVoorspel, advies: openAdvies, meer: renderMeer, traders: renderTraders })[tab]();
+  ({ home: renderHome, echt: renderEchtPortefeuille, parlement: renderPortefeuille, portefeuille: renderPortefeuille, markt: renderMarktView, bronnen: renderBronnen, voorspel: renderVoorspel, advies: openAdvies, instellingen: renderInstellingen, meer: renderMeer, traders: renderTraders })[tab]();
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
@@ -1473,25 +1474,41 @@ function betrouwbaarKaart() {
   </div></div>`;
 }
 function profielKaart() {
-  const p = A.profiel || {}, h = Array.isArray(p.handmatig) ? p.handmatig : [];
-  const rij = (x = {}) => `<div class="adv-h-rij"><input name="h-asset" placeholder="SPY" value="${esc(x.asset || '')}" maxlength="10" aria-label="Ticker"><input name="h-aantal" type="number" step="any" min="0" placeholder="aantal" value="${esc(x.aantal ?? '')}" aria-label="Aantal"><input name="h-prijs" type="number" step="any" min="0" placeholder="aankoop €" value="${esc(x.aankoopprijs ?? '')}" aria-label="Aankoopprijs per stuk"><button type="button" class="adv-weg" aria-label="Weghalen">×</button></div>`;
-  return `<details class="card" id="profielKaart" ${profielOpen || !p.risico ? 'open' : ''}><summary class="card-h"><h2>Mijn profiel</h2><span class="mut" style="font-size:12px">${p.risico ? `${esc(p.risico)} · ${p.inzet ? eur(p.inzet, 0) : '?'}` : 'vul dit eerst in'}</span></summary>
-    <form class="card-b adv-form" id="profielForm">
-      <label>Hoeveel wil je in totaal beleggen? <input name="inzet" type="number" min="0" step="10" value="${esc(p.inzet ?? '')}" placeholder="2000"></label>
-      <label>Hoeveel leg je elke maand in? <input name="maandelijks" type="number" min="0" step="5" value="${esc(p.maandelijks ?? '')}" placeholder="100"></label>
-      <fieldset><legend>Hoeveel risico kun je aan?</legend>${RISICO.map(([k, l, u]) => `<label class="adv-keus"><input type="radio" name="risico" value="${k}" ${p.risico === k ? 'checked' : ''}><b>${l}</b><span>${u}</span></label>`).join('')}</fieldset>
-      <label>Hoe lang kun je het geld missen? <select name="horizon">${HORIZON.map(x => `<option ${p.horizon === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-      <label>Iets wat de adviseur moet weten <textarea name="notitie" maxlength="300" rows="2" placeholder="bijv. ik spaar voor een huis over 4 jaar">${esc(p.notitie || '')}</textarea></label>
-      <label class="adv-check"><input type="checkbox" name="seintjes" ${p.seintjes !== false ? 'checked' : ''}> Stuur me seintjes (harde daling, stop-loss of doel geraakt, sterke trade van het parlement)</label>
-      <fieldset><legend>Uitvoeren via Hamerslag</legend>
-        <label class="adv-check"><input type="checkbox" name="uitvoeren" ${p.uitvoeren === true ? 'checked' : ''}> Geef me een knop <b>Uitvoeren</b> bij koop- en verkoopadvies voor crypto. Pas na mijn tik plaatst Hamerslag de order op Bitvavo.</label>
-        <div class="adv-h-rij twee"><label>Max per order (€) <input name="maxPerOrder" type="number" min="5" step="5" value="${esc(p.maxPerOrder ?? 500)}"></label><label>Max per week (€) <input name="maxPerWeek" type="number" min="5" step="5" value="${esc(p.maxPerWeek ?? 1000)}"></label></div>
-        <label class="adv-check"><input type="checkbox" name="parlement" ${p.parlement === true ? 'checked' : ''}> <b>Stuur aangenomen voorstellen van het parlement ook naar mij</b>: het parlement oefent met nepgeld; wordt een voorstel aangenomen, dan krijg ik de vraag "wil je dit ook?" voor mijn echte geld (max 30% actief, altijd 10% euro).</label>
-        <p class="mut adv-klein" style="margin:4px 0 0">Altijd: Bitcoin max 50%, andere munten (ook Ethereum) max 10%, 10% euro achter de hand. Niet uitvoeren als de koers 3% in je nadeel bewoog, en de knop vervalt na 3 uur. Uitzetten = noodstop: alles wat nog openstaat vervalt. Nodig: een Bitvavo-sleutel met "Inzien" + "Handelen" (nooit "Opnemen").</p>
-      </fieldset>
-      <fieldset><legend>Bezit bij je broker (aandelen, ETF's)</legend><p class="mut adv-klein" style="margin:0 0 6px">Bitvavo komt er vanzelf bij. Vul hier in wat je ergens anders hebt.</p><div id="handLijst">${h.map(rij).join('')}</div><button type="button" class="adv-plus" id="handPlus">+ Regel erbij</button></fieldset>
-      <button class="btn" type="submit">Profiel bewaren</button><span class="adv-klein" id="profielMelding"></span>
+  // Simpel (oma-test): alleen wat jij echt moet kiezen. De rest (inleg, plan, grenzen) regelt Hamerslag zelf.
+  const p = A.profiel || {};
+  return `<details class="card" id="profielKaart" ${profielOpen || !p.risico ? 'open' : ''}><summary class="card-h"><h2>Mijn instellingen</h2><span class="mut" style="font-size:14px">${p.risico ? `${esc(p.risico)} · max ${eur(Number(p.maxPerOrder) || 500, 0)} per order` : 'vul dit eerst in'}</span></summary>
+    <form class="card-b adv-form oma-form" id="profielForm" novalidate>
+      <label>Hoeveel mag één order hoogstens zijn? (€) <input name="maxPerOrder" type="number" inputmode="numeric" min="5" step="any" value="${esc(p.maxPerOrder ?? 500)}"></label>
+      <fieldset><legend>Hoeveel risico kun je aan?</legend>${RISICO.map(([k, l, u]) => `<label class="adv-keus"><input type="radio" name="risico" value="${k}" ${(p.risico || 'gemiddeld') === k ? 'checked' : ''}><b>${l}</b><span>${u}</span></label>`).join('')}</fieldset>
+      <label class="adv-check"><input type="checkbox" name="uitvoeren" ${p.uitvoeren === true ? 'checked' : ''}> <span><b>Uitvoeren-knop</b>: pas na mijn tik koopt of verkoopt Hamerslag op Bitvavo. Uitzetten = noodstop.</span></label>
+      <label class="adv-check"><input type="checkbox" name="parlement" ${p.parlement === true ? 'checked' : ''}> <span><b>Stuur aangenomen voorstellen</b> van het parlement ook naar mij ("wil je dit ook?").</span></label>
+      <label class="adv-check"><input type="checkbox" name="seintjes" ${p.seintjes !== false ? 'checked' : ''}> <span><b>Stuur me seintjes</b>: harde daling, verkoopgrens geraakt, ernstig nieuws.</span></label>
+      <button class="btn" type="submit">Bewaren</button><span class="adv-klein" id="profielMelding" role="status"></span>
     </form></details>`;
+}
+function koppelProfiel(naBewaren) {
+  const pk = $('#profielKaart'); if (!pk) return; pk.ontoggle = () => { profielOpen = pk.open; };
+  $('#profielForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, m = $('#profielMelding');
+    const max = Math.round(Number(String(f.maxPerOrder.value).replace(',', '.')));
+    if (!(max >= 5)) { m.textContent = 'Vul bij "hoogstens per order" een bedrag in van minstens €5.'; m.className = 'adv-klein dn'; return; }
+    // de oude velden (inleg, broker-bezit, …) blijven gewoon bewaard
+    const data = { ...(A.profiel || {}), risico: f.risico.value || 'gemiddeld', maxPerOrder: max, seintjes: f.seintjes.checked, uitvoeren: f.uitvoeren.checked, parlement: f.parlement.checked };
+    if (data.uitvoeren && !A.profiel?.uitvoeren && !confirm('Uitvoeren aanzetten?\n\nJe krijgt dan bij koop- en verkoopadvies voor crypto een knop. Druk je op Uitvoeren, dan koopt of verkoopt Hamerslag met ECHT geld op Bitvavo (binnen je grenzen).')) return;
+    if (data.parlement && !A.profiel?.parlement && !confirm('Aangenomen voorstellen ook naar jou sturen?\n\nHet parlement oefent met nepgeld. Wordt een voorstel aangenomen, dan krijg je de vraag "wil je dit ook?". Pas na jouw tik koopt Hamerslag met je echte geld.')) return;
+    m.textContent = 'Bewaren…'; m.className = 'adv-klein';
+    try { await bewaarProfiel(data); A.profiel = data; profielOpen = false; m.textContent = 'Bewaard.'; m.className = 'adv-klein up'; setTimeout(naBewaren, 900); }
+    catch (err) { m.textContent = 'Bewaren lukte niet: ' + (err.message || ''); m.className = 'adv-klein dn'; }
+  };
+}
+// Instellingen: een eigen, simpele pagina (Meer → Instellingen)
+async function renderInstellingen() {
+  const el = $('#v-instellingen');
+  if (!A) { el.innerHTML = '<h2 class="pagetitle">Instellingen</h2><div class="card"><div class="card-b mut">Laden…</div></div>'; try { A = await laadAdvies(); } catch (e) { el.innerHTML = `<h2 class="pagetitle">Instellingen</h2><div class="alarm oranje"><b>Laden lukte niet</b>${esc(e.message)}</div>`; return; } }
+  profielOpen = true;
+  el.innerHTML = `<h2 class="pagetitle">Instellingen</h2>${profielKaart()}`;
+  koppelProfiel(renderInstellingen);
 }
 function renderAdvies() {
   if (!A) return;
@@ -1512,7 +1529,7 @@ function renderAdvies() {
   </div><div class="col">
     ${bezitKaart()}
     ${betrouwbaarKaart()}
-    ${profielKaart()}
+    <a class="card row meer-rij" href="#instellingen"><div class="nm"><b>Mijn instellingen</b><span>Max per order, risico, Uitvoeren, seintjes</span></div><span class="mut">›</span></a>
     ${A.bezit?.bitvavo?.aan ? '' : `<details class="card"><summary class="card-h"><h2>Bitvavo koppelen</h2><span class="mut" style="font-size:12px">API-sleutel</span></summary><div class="card-b adv-uitleg"><ol>
       <li>Open Bitvavo → <b>Instellingen → API</b> → nieuwe sleutel.</li>
       <li>Zet <b>"Inzien"</b> aan, en <b>"Handelen"</b> alleen als je de knop Uitvoeren wilt. <b>"Opnemen" nooit.</b></li>
@@ -1543,21 +1560,7 @@ function koppelAdvies() {
     catch (err) { advBezig = false; e.target.querySelector('button').disabled = false; meld.textContent = 'Versturen lukte niet. Probeer het opnieuw.'; console.error(err); }
   };
   koppelOpdrachten(ja => { renderAdvies(); if (ja) openAdvies(); });
-  const pk = $('#profielKaart'); pk.ontoggle = () => { profielOpen = pk.open; };
-  const weg = () => document.querySelectorAll('.adv-weg').forEach(b => b.onclick = () => b.parentElement.remove());
-  weg();
-  $('#handPlus').onclick = () => { $('#handLijst').insertAdjacentHTML('beforeend', `<div class="adv-h-rij"><input name="h-asset" placeholder="SPY" maxlength="10" aria-label="Ticker"><input name="h-aantal" type="number" step="any" min="0" placeholder="aantal" aria-label="Aantal"><input name="h-prijs" type="number" step="any" min="0" placeholder="aankoop €" aria-label="Aankoopprijs per stuk"><button type="button" class="adv-weg" aria-label="Weghalen">×</button></div>`); weg(); };
-  $('#profielForm').onsubmit = async e => {
-    e.preventDefault();
-    const f = e.target, num = v => v === '' ? null : Number(v);
-    const handmatig = [...f.querySelectorAll('.adv-h-rij')].map(r => ({ asset: r.querySelector('[name=h-asset]').value.trim().toUpperCase(), aantal: num(r.querySelector('[name=h-aantal]').value), aankoopprijs: num(r.querySelector('[name=h-prijs]').value), waar: 'broker' })).filter(x => x.asset && x.aantal > 0);
-    const data = { inzet: num(f.inzet.value), maandelijks: num(f.maandelijks.value), risico: f.risico.value || null, horizon: f.horizon.value, notitie: f.notitie.value.trim(), seintjes: f.seintjes.checked, uitvoeren: f.uitvoeren.checked, parlement: f.uitvoeren.checked && f.parlement.checked, maxPerOrder: num(f.maxPerOrder.value), maxPerWeek: num(f.maxPerWeek.value), handmatig };
-    if (data.uitvoeren && !A.profiel?.uitvoeren && !confirm('Uitvoeren aanzetten?\n\nJe krijgt dan bij koop- en verkoopadvies voor crypto een knop. Druk je op Uitvoeren, dan koopt of verkoopt Hamerslag met ECHT geld op Bitvavo (binnen je grenzen).')) return;
-    if (data.parlement && !A.profiel?.parlement && !confirm('Aangenomen voorstellen ook naar jou sturen?\n\nHet parlement oefent met nepgeld. Wordt een voorstel aangenomen, dan krijg je de vraag "wil je dit ook?". Pas na jouw tik koopt Hamerslag met je echte geld.')) return;
-    const m = $('#profielMelding');
-    try { await bewaarProfiel(data); A.profiel = data; profielOpen = false; m.textContent = 'Bewaard.'; m.className = 'adv-klein up'; setTimeout(renderAdvies, 900); }
-    catch (err) { m.textContent = 'Bewaren lukte niet: ' + (err.message || ''); m.className = 'adv-klein dn'; }
-  };
+  koppelProfiel(renderAdvies);
 }
 
 // ---------- start ----------
