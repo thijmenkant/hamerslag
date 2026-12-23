@@ -3,7 +3,7 @@
 //   1. Kiezen (1× per maand): eerst gratis op regels (top 10, minstens 4 jaar oud, ≥ €1 miljoen handel per dag op
 //      Bitvavo, geen stablecoins), dan één korte vraag aan Haiku: welke hooguit 3 naast Bitcoin, en waarom (gewone woorden).
 //      Bitcoin is altijd minstens de helft. Geen AI-budget of geen antwoord: de vorige keuze blijft (eerst: alleen Bitcoin).
-//   2. Instapplan: nieuw geld gaat in 3 à 4 stapjes over ± 3 weken naar de spaarpot. Elk stapje koopt de munt die
+//   2. Instapplan: nieuw geld gaat in 2 stapjes binnen ± 1 week naar de spaarpot. Elk stapje koopt de munt die
 //      het verst onder zijn doel zit, en is een voorstel met jouw tik.
 //   3. Maandcontrole: wijkt een munt 5 procentpunt of meer af, dan een voorstel om bij te stellen. Losse munten die niet
 //      in het plan passen (bijv. oude crypto) krijgen een verkoopvoorstel. Nooit automatisch verkopen.
@@ -94,7 +94,7 @@ export function spaarpotTekort(stand) {
   return r2(Math.max(0, ECHT.spaarpot * stand.basis - nu));
 }
 
-// Een bedrag verdelen in 3 à 4 stapjes over ± 3 weken (elk stapje minstens €50)
+// Een bedrag verdelen in stapjes (nu 2 binnen ± 1 week, ECHT.instap; elk stapje minstens €50)
 export function maakStappen(totaal, nu = new Date()) {
   const { stappen, minStappen, dagen } = ECHT.instap;
   let n = stappen;
@@ -130,15 +130,20 @@ export async function instapCheck({ db, push, bezit, profiel, prijzen = {}, nu =
   const erbij = eerste ? null : r2(inleg - ip.inlegGezien);
   const herzien = !eerste && ip.planDeel !== ECHT.spaarpot;   // de verdeling van het plan is veranderd (bijv. 50% → 70%)
   ip.planDeel = ECHT.spaarpot;
-  if (eerste || erbij >= ECHT.minTrade || herzien) {
+  // Het tempo van het instapplan is veranderd (bijv. 4 stapjes in 3 weken → 2 in 1 week): opnieuw plannen,
+  // maar pas als er geen stapje meer op jouw tik wacht (anders zou dat bedrag dubbel tellen).
+  const wachtOpJou = ip.plan?.stappen?.some(x => x.status === 'voorgesteld');
+  const sneller = !eerste && !herzien && ip.instapVersie !== ECHT.instap.versie && !wachtOpJou && !!ip.plan;
+  if (eerste || erbij >= ECHT.minTrade || herzien || sneller) {
     const tekort = spaarpotTekort(stand);
     const stappen = maakStappen(tekort, nu);
     ip.inlegGezien = inleg;
+    ip.instapVersie = ECHT.instap.versie;
     if (stappen.length) {
       ip.plan = { t: nu.toISOString(), totaal: tekort, storting: erbij, stappen };
       const tekst = `${stappen.length} stapje${stappen.length === 1 ? '' : 's'} van ± ${eur(stappen[0].bedrag)} over ± ${ECHT.instap.dagen} dagen`;
       log(`instapplan: ${eur(tekort)} naar de spaarpot in ${tekst}`);
-      await push?.({ titel: herzien && !(erbij >= ECHT.minTrade) ? `Nieuw plan: spaarpot ${Math.round(ECHT.spaarpot * 100)}%` : erbij ? `Storting gezien: ${eur(erbij)}` : 'Instapplan gemaakt', tekst: `${eur(tekort)} gaat naar je spaarpot in ${tekst}. Elk stapje vraag ik eerst aan jou.`, url: './#home', prio: 3, db });
+      await push?.({ titel: erbij >= ECHT.minTrade ? `Storting gezien: ${eur(erbij)}` : herzien ? `Nieuw plan: spaarpot ${Math.round(ECHT.spaarpot * 100)}%` : sneller ? 'Sneller plan voor je spaarpot' : 'Instapplan gemaakt', tekst: `${eur(tekort)} gaat naar je spaarpot in ${tekst}. Elk stapje vraag ik eerst aan jou.`, url: './#home', prio: 3, db });
     }
   } else if (inleg < ip.inlegGezien) ip.inlegGezien = inleg;   // geld opgenomen: alleen bijhouden
 

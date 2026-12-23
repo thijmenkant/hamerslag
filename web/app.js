@@ -364,9 +364,9 @@ function renderEchtPortefeuille() {
         <p class="mut adv-klein" style="margin:10px 0 0">De spaarpot wordt één keer per maand bijgesteld als een munt 5 procentpunt of meer afwijkt. Ook dat komt eerst bij jou langs.</p></div></div>
       <div class="card"><div class="card-h"><h2>Het plan</h2></div><div class="card-b adv-uitleg"><ul>
         <li><b>Spaarpot</b> (${pp(plan().spaarpot)}): ${esc(Object.keys(spaarpot()).map(s => `${s} ${Math.round(spaarpot()[s] * 100)}%`).join(', '))}. Bitcoin is altijd minstens de helft. Voor maanden tot jaren, nooit vanzelf verkopen.${A.bezit?.spaarpot?.waarom ? ` <i>${esc(A.bezit.spaarpot.waarom)}</i>` : ''}</li>
-        <li><b>Instapplan</b>: nieuw geld gaat in 3 à 4 stapjes over ± 3 weken naar de spaarpot. Elk stapje vraagt Hamerslag eerst aan jou.</li>
-        <li><b>Kansen</b> (max ${pp(plan().kansen)}): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Max 15% per munt, max 5 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50.</li>
-        <li><b>Verkoopgrens</b> bij elke kans: verkoopt vanzelf als hij 10% (top 10) of 15% onder zijn hoogste koers zakt. Stijgt hij, dan schuift die grens mee. Het bedrag is zo gekozen dat je dan hooguit 1,5% van je geld verliest.</li>
+        <li><b>Instapplan</b>: nieuw geld gaat in 2 stapjes binnen ± 1 week naar de spaarpot. Elk stapje vraagt Hamerslag eerst aan jou.</li>
+        <li><b>Kansen</b> (max ${pp(plan().kansen)}): het parlement oefent met nepgeld. Wordt daar een voorstel aangenomen, dan vraagt Hamerslag jou: <b>wil je dit ook?</b> Max 25% per munt, max 5 tegelijk, max 3 aankopen per week, 48 uur rust per munt, minstens €50.</li>
+        <li><b>Verkoopgrens</b> bij elke kans: verkoopt vanzelf als hij 10% (top 10) of 15% onder zijn hoogste koers zakt. Stijgt hij, dan schuift die grens mee. Het bedrag is zo gekozen dat je dan hooguit 3% van je geld verliest.</li>
         <li><b>Noodrem</b> bij −25% op je inleg: niets meer kopen tot boven −20%.</li>
         <li>Elke order pas na <b>jouw tik</b>. Zondag krijg je een weekoverzicht.</li></ul></div></div>
     </div>

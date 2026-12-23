@@ -1,6 +1,6 @@
 // Rekenwerk: indicatoren, de nep-portefeuille, kopen/verkopen en de benchmark.
 
-import { CONFIG, SYMS, vindAsset, beursOpen } from './config.js';
+import { CONFIG, ECHT, SYMS, vindAsset, beursOpen } from './config.js';
 import { planAan, planReden, planMaxKoop, afstandVoor, grensGeraakt, nepNoodrem, isSpaarpot } from './nepplan.js';
 
 // Kosten per trade: strenger dan in het echt, zodat winst in de test ook echte winst is.
@@ -114,7 +114,7 @@ function voerUitIntern(voorstel, staat, prijzen, nu) {
     // te klein voor de vaste kosten? Dan automatisch ophogen naar het minimum (als dat past)
     const gewenst = Math.max(voorstel.bedrag, min), opgehoogd = gewenst > voorstel.bedrag;
     const bedrag = Math.min(gewenst, beschikbaar, ruimte);
-    if (bedrag < min) return { ok: false, reden: ruimte < min ? (plan ? `binnen het plan is er geen €${min} ruimte meer voor ${asset} (bedrag per kans, max 15% per munt, kansen max 30%)` : `de 25%-regel laat geen €${min} meer toe voor ${asset}`) : uitPot ? 'niet genoeg in de dividendpot' : `niet genoeg cash voor minimaal €${min}` };
+    if (bedrag < min) return { ok: false, reden: ruimte < min ? (plan ? `binnen het plan is er geen €${min} ruimte meer voor ${asset} (bedrag per kans, max ${ECHT.maxPerKans * 100}% per munt, kansen max ${ECHT.actiefDeel * 100}%)` : `de 25%-regel laat geen €${min} meer toe voor ${asset}`) : uitPot ? 'niet genoeg in de dividendpot' : `niet genoeg cash voor minimaal €${min}` };
     const fee = kostenEur(asset, bedrag), qty = (bedrag - fee) / prijs;
     const p = staat.positions[asset] || (staat.positions[asset] = { qty: 0, cost: 0, sinds: nu.toISOString() });
     p.qty += qty; p.cost += bedrag;

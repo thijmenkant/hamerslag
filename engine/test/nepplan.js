@@ -1,6 +1,6 @@
 // Test: het nepgeld opnieuw starten met dezelfde regels als je echte geld (plan 70/30/0).
 // Herstart (alles verkopen, spaarpot meteen kopen), alleen crypto, geen short, spaarpot niet verhandelen,
-// bedrag per kans (1,5% verlies bij de verkoopgrens), max 15% per munt, kansen max 30%, 3 aankopen per week,
+// bedrag per kans (3% verlies bij de verkoopgrens), max 25% per munt, kansen max 30%, 3 aankopen per week,
 // 48 uur rust, 7 dagen niet zelf verkopen, verkoopgrens schuift mee (nooit omlaag), noodrem −25%.
 //   node test/nepplan.js
 import assert from 'node:assert/strict';
@@ -36,19 +36,20 @@ assert.match(magHandelen('VERKOOP', 'BTC', s, prijzen, nu), /spaarpot/);
 assert.match(magHandelen('KOOP', 'ETH', s, prijzen, nu), /spaarpot/, 'ook niet bijkopen: de spaarpot volgt het plan');
 assert.equal(magHandelen('KOOP', 'SOL', s, prijzen, nu), null);
 
-// bedrag per kans: top 10 → verkoopgrens 10% → 1,5% × totaal / 10% (= ook max 15% per munt)
+// bedrag per kans: top 10 → verkoopgrens 10% → 3% × totaal / 10% = 30%, maar hoogstens 25% per munt
 const totaal = waarde(s, prijzen);
 let r = voerUit({ actie: 'KOOP', asset: 'SOL', bedrag: 2000, rank: 6 }, s, prijzen, nu);
-assert.ok(r.ok); assert.equal(r.bedrag, Math.floor(0.015 * totaal / 0.10));
+assert.ok(r.ok); assert.ok(Math.abs(r.bedrag - 0.25 * totaal) < 5, `SOL ± 25% van het totaal (${r.bedrag})`);
 assert.equal(s.positions.SOL.afstand, 0.10); assert.equal(s.positions.SOL.grens, 90); assert.equal(s.positions.SOL.doel, null);
-// kleinere munt: 15% → kleiner bedrag
-const tot2 = waarde(s, prijzen);
+// kleinere munt: 3% / 15% = 20%, maar de kansen mogen samen hoogstens 30%: alleen wat er nog over is
+const tot2 = waarde(s, prijzen), over = 0.30 * tot2 - kansenWaarde(s, prijzen);
 r = voerUit({ actie: 'KOOP', asset: 'DOGE', bedrag: 2000, rank: 40 }, s, prijzen, na(1));
-assert.ok(r.ok); assert.equal(r.bedrag, Math.floor(0.015 * tot2 / 0.15), 'kleinere munt: 1,5% / 15% = 10% van het totaal');
+assert.ok(r.ok); assert.ok(r.bedrag < Math.floor(0.03 * tot2 / 0.15) && Math.abs(r.bedrag - over) < 5, `DOGE: de rest van de 30% (${r.bedrag})`);
 assert.equal(s.positions.DOGE.afstand, 0.15);
 // 48 uur rust en 3 aankopen per week
 assert.match(magHandelen('KOOP', 'SOL', s, prijzen, na(2)), /48 uur/);
-r = voerUit({ actie: 'KOOP', asset: 'XRP', bedrag: 100, rank: 3 }, s, prijzen, na(3)); assert.ok(r.ok);
+assert.match(magHandelen('KOOP', 'XRP', s, prijzen, na(3)), /cash|ruimte/, 'de kansen (30%) zitten vol');
+s.plan.aankopen.push({ asset: 'XRP', t: na(3).toISOString() });   // een derde aankoop deze week
 assert.match(magHandelen('KOOP', 'SOL', s, prijzen, na(60)), /3 aankopen deze week/);
 // de eerste 7 dagen niet zelf verkopen (de verkoopgrens werkt wel)
 assert.match(magHandelen('VERKOOP', 'SOL', s, prijzen, na(24)), /eerste 7 dagen/);

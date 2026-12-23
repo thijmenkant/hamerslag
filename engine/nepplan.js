@@ -1,7 +1,7 @@
 // Het nepgeld als denktank met DEZELFDE regels als je echte geld (keuze 2a, december 2026).
 //   Start: even groot als je echte inleg. Spaarpot (70%) meteen in de munten van je echte spaarpot, nooit door het
 //   parlement verhandeld. Kansen (hoogstens 30%) voor het parlement: alleen crypto, met een meeschuivende verkoopgrens
-//   (10% top 10, 15% anders), bedrag zo dat je bij de grens hooguit 1,5% van het totaal verliest, max 15% per munt,
+//   (10% top 10, 15% anders), bedrag zo dat je bij de grens hooguit 3% van het totaal verliest, max 25% per munt,
 //   max 5 munten, max 3 aankopen per week, 48 uur rust per munt, de eerste 7 dagen niet zelf verkopen, noodrem −25%.
 //   Geen short, geen aandelen, geen weddenschappen, geen dividendpot.
 // staat.plan = { versie, t, inleg, spaarpot: { BTC: 1, ... } } zet deze regels aan. Zonder staat.plan: de oude regels.
@@ -49,7 +49,7 @@ export function planReden(actie, asset, staat, nu = new Date()) {
   return null;
 }
 
-// Hoeveel mag deze kans hoogstens zijn? (bedrag per kans, max 15% per munt, kansen max 30%)
+// Hoeveel mag deze kans hoogstens zijn? (bedrag per kans, max per munt, kansen max 30%)
 export function planMaxKoop(asset, staat, prijzen, totaal, afstand) {
   const al = (staat.positions?.[asset]?.qty || 0) * (prijzen[asset] ?? 0);
   return Math.max(0, Math.min(nepKansBedrag(totaal, afstand), ECHT.maxPerKans * totaal - al, ECHT.actiefDeel * totaal - kansenWaarde(staat, prijzen)));

@@ -2,7 +2,7 @@
 //
 // Een kans moet door vijf poorten: minstens 2 van de 4 signalen (trend, RSI, nieuws, angstmeter), de rekensom van de
 // verkenner, 6 van de 10 stemmen (7 bij > €200 of een munt buiten de top 10), de risicobewaker (deze code: alle regels,
-// gratis en streng) en jouw tik in de app. Het bedrag volgt uit de verkoopgrens: daar verlies je hooguit 1,5% van je totaal.
+// gratis en streng) en jouw tik in de app. Het bedrag volgt uit de verkoopgrens: daar verlies je hooguit 3% van je totaal (ECHT.maxVerliesPerKans).
 //
 // Verder: de maatstaf (alles op dag 1 in Bitcoin en niets meer doen), de noodrem bij 25% verlies,
 // een grafiekpunt per uur en elke zondag een weekoverzicht. De spaarpot zelf staat in spaarpot.js.
@@ -60,7 +60,7 @@ export const stemmenNodigEcht = (voorstel, markt = {}) => (voorstel.bedrag > ECH
 
 // Verkoopgrens van een kans: 10% onder de hoogste koers voor een top 10-munt, anders 15%
 export const grensAfstand = (asset, markt = {}) => ((markt[asset]?.rank ?? vindAsset(asset)?.rank ?? 999) <= ECHT.topRank ? ECHT.verkoopgrens.top10 : ECHT.verkoopgrens.anders);
-// Bedrag per kans: bij de verkoopgrens verlies je hooguit 1,5% van je totaal (−10% → groter bedrag dan −15%)
+// Bedrag per kans: bij de verkoopgrens verlies je hooguit ECHT.maxVerliesPerKans (3%) van je totaal (−10% → groter bedrag dan −15%)
 export const kansBedrag = (basis, afstand) => Math.floor(ECHT.maxVerliesPerKans * basis / afstand);
 
 // De context voor het parlement: dezelfde traders, bronnen en bronregel, maar met jouw echte geld en het plan.
@@ -143,7 +143,7 @@ export function risicobewaker({ bezit, profiel, stand, markt, opdrachten = [], s
 }
 
 // Na een aangenomen stemming: het voorstel voor jou klaarzetten. KOOP: het bedrag volgt uit de verkoopgrens
-// (hooguit 1,5% verlies op je totaal), binnen alle grenzen; onder €50 wordt de kans overgeslagen.
+// (hooguit 3% verlies op je totaal), binnen alle grenzen; onder €50 wordt de kans overgeslagen.
 export async function parlementOpdracht({ db, voorstel, voor, prijs, bezit, profiel, roundId, signaalLijst = [], bron = null, markt = {}, ultiem = false, bedrag = null, nu = new Date() }) {
   const stand = standUitBezit(bezit, profiel);
   const rij = { soort: 'actief', bron: bron || `Parlement ${voor}/10`, round_id: roundId, asset: voorstel.asset, prijs };
@@ -229,7 +229,7 @@ export async function echtBijhouden({ db, push, bezit, profiel, nu = new Date() 
 // ---------- Wil je dit ook? ----------
 // De zitting handelt met nepgeld (de proef). Is een KOOP of VERKOOP aangenomen en staat 'parlement' aan in je profiel,
 // dan maken we hetzelfde besluit klaar voor je echte geld: binnen je plan (de risicobewaker), met het bedrag volgens
-// de verkoopgrens (hooguit 1,5% verlies op je totaal), en pas na jouw tik. Verkopen gaat naar verhouding.
+// de verkoopgrens (hooguit 3% verlies op je totaal), en pas na jouw tik. Verkopen gaat naar verhouding.
 export async function naarEcht({ db, r, voorstel, voor, stemmers = 10, nepWaarde, restNep = 0, bezit, profiel, markten, signaalVan, bitvavoKoersen, roundId, nu = new Date() }) {
   const stand = standUitBezit(bezit, profiel);
   const opdrachten = await db.opdrachtenSinds(new Date(nu - 8 * 864e5).toISOString()).catch(() => []);
