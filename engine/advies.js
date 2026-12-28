@@ -16,7 +16,7 @@ import { fetchBitvavo } from './sources.js';
 import { heeftBitvavo, bitvavoSaldo, bitvavoGeschiedenis, kostprijzen, nettoInleg } from './bitvavo.js';
 import { meld } from './bronstatus.js';
 import { maakVoorstellen, voerUit, grenzen, naControle, magUitvoeren } from './uitvoeren.js';
-import { echtBijhouden } from './echtgeld.js';
+import { echtBijhouden, leesEigen, eigenVoorstel } from './echtgeld.js';
 import { kiesSpaarpot, instapCheck, maandCheck } from './spaarpot.js';
 import { schuifGrenzen, ernstigNieuws } from './verkoopgrens.js';
 
@@ -213,9 +213,23 @@ export async function adviesCheck({ db, llm, push, nu = new Date(), uitvoerOptie
     await db.zetMijnBezit(bezit);
   }
 
+  // Jouw eigen voorstellen (zonder AI, ook als het budget op is): toetsen en bij 'Wacht op jou' zetten
+  for (const v of wacht.filter(v => leesEigen(v.vraag))) {
+    try {
+      const e = await eigenVoorstel({ db, voorstel: leesEigen(v.vraag), adviesId: v.id, bezit, profiel, markt, bv, nu });
+      await db.updateAdvies(v.id, { status: 'klaar', behandeld_at: nu.toISOString(), antwoord: { kop: e.kop, kort: e.kort, acties: [], waarom: [], zekerheid: null, eigen: true } });
+      if (e.opdracht) uit.voorstellen.push(e.opdracht);
+      log(`EIGEN VOORSTEL "${v.vraag}": ${e.kop}`);
+      await push?.({ titel: e.opdracht ? `Je voorstel: ${e.kop.replace(/^Klaar: /, '')}` : 'Je voorstel gaat niet door', tekst: e.kort, url: './#home', prio: 4, db });
+    } catch (err) {
+      log('⚠ eigen voorstel mislukt:', err.message);
+      await db.updateAdvies(v.id, { status: 'fout', reden: String(err.message).slice(0, 300), behandeld_at: nu.toISOString() }).catch(() => {});
+    }
+  }
+
   // Vragen van jou gaan voor
   const sinds24 = new Date(nu - 24 * 3600e3).toISOString();
-  for (const v of wacht.slice(0, 2)) {
+  for (const v of wacht.filter(v => !leesEigen(v.vraag)).slice(0, 2)) {
     if (budgetOp) { await db.updateAdvies(v.id, { status: 'geweigerd', reden: 'Het AI-budget van deze maand is op.', behandeld_at: nu.toISOString() }); continue; }
     if (v.soort !== 'seintje' && (await db.adviezenSinds(sinds24, 'vraag')) >= ADVIES.maxVragenPerDag) { await db.updateAdvies(v.id, { status: 'geweigerd', reden: `Maximaal ${ADVIES.maxVragenPerDag} vragen per 24 uur.`, behandeld_at: nu.toISOString() }); continue; }
     await db.updateAdvies(v.id, { status: 'bezig' });

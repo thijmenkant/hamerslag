@@ -8,7 +8,7 @@
 // een grafiekpunt per uur en elke zondag een weekoverzicht. De spaarpot zelf staat in spaarpot.js.
 
 import { CONFIG, ECHT, ADVIES, vindAsset } from './config.js';
-import { standUitBezit, koopRuimte, grenzen, isKern, maakOpdracht, magUitvoeren } from './uitvoeren.js';
+import { standUitBezit, koopRuimte, grenzen, isKern, maakOpdracht, magUitvoeren, gekochtDezeWeek } from './uitvoeren.js';
 import { spaarpotVerdeling, spaarpotTekst } from './plan.js';
 import { inlegVan } from './spaarpot.js';
 
@@ -163,6 +163,44 @@ export async function parlementOpdracht({ db, voorstel, voor, prijs, bezit, prof
   }
   rij.signalen = signaalLijst.map(s => s.tekst);
   return maakOpdracht(db, rij, nu);
+}
+
+// ---------- Jouw eigen voorstel (knop "Zelf een voorstel doen" bij Mijn geld) ----------
+// De app stuurt een vraag 'Eigen voorstel: koop €100 BTC' of 'Eigen voorstel: verkoop alles SOL'. Geen AI nodig:
+// Hamerslag toetst het aan je grenzen en het plan en zet het bij 'Wacht op jou'. Kopen of verkopen gebeurt pas na jouw tik.
+export const EIGEN = /^Eigen voorstel: (koop|verkoop) (?:€\s?(\d+(?:[.,]\d+)?)|(alles)) ([A-Z0-9]{2,10})$/i;
+export function leesEigen(vraag) {
+  const m = EIGEN.exec(String(vraag || '').trim());
+  if (!m) return null;
+  return { kant: m[1].toLowerCase(), bedrag: m[2] ? Number(m[2].replace(',', '.')) : null, alles: !!m[3], asset: m[4].toUpperCase() };
+}
+const naam = s => vindAsset(s)?.naam || s;
+export async function eigenVoorstel({ db, voorstel, adviesId, bezit, profiel, markt = {}, bv = {}, nu = new Date() }) {
+  const v = voorstel, n = naam(v.asset);
+  const nee = kort => ({ opdracht: null, kop: 'Gaat niet door', kort });
+  if (!magUitvoeren(profiel, bezit)) return nee('Uitvoeren staat uit in Instellingen, of Bitvavo is nu niet bereikbaar.');
+  const pos = (bezit.posities || []).find(p => p.sym === v.asset && p.waar === 'Bitvavo');
+  const prijs = bv?.[v.asset]?.prijs || pos?.prijs;
+  if (!(prijs > 0)) return nee(`${n} staat niet op Bitvavo (of er is nu geen koers).`);
+  const stand = standUitBezit(bezit, profiel);
+  const rij = { soort: 'advies', bron: 'Jouw voorstel', advies_id: adviesId, actie_nr: 0, asset: v.asset, prijs };
+  if (v.kant === 'koop') {
+    if (!(v.bedrag > 0)) return nee('Vul een bedrag in.');
+    const r = koopRuimte({ gevraagd: v.bedrag, sym: v.asset, soort: 'advies', g: grenzen(profiel), gekocht: await gekochtDezeWeek(db, nu), stand });
+    if (r.bedrag < ECHT.minTrade) return nee(`Geen ${eur(ECHT.minTrade)} ruimte: ${r.reden || 'bedrag te klein'}. Onder ${eur(ECHT.minTrade)} kosten de orders naar verhouding te veel.`);
+    const kern = isKern(v.asset), afstand = kern ? null : grensAfstand(v.asset, markt);
+    Object.assign(rij, { kant: 'koop', bedrag: Math.floor(r.bedrag), stop: kern ? null : r2(prijs * (1 - afstand)), doel: null,
+      reden: r.reden && r.bedrag < v.bedrag ? `Verlaagd van ${eur(v.bedrag)}: ${r.reden}.` : null });
+  } else {
+    const waarde = pos?.waarde || 0;
+    if (!(waarde > 0)) return nee(`Je hebt geen ${n} op Bitvavo.`);
+    const alles = v.alles || !(v.bedrag > 0) || v.bedrag >= waarde * 0.95;
+    Object.assign(rij, { kant: 'verkoop', alles, bedrag: alles ? r2(waarde) : Math.floor(v.bedrag) });
+    if (isKern(v.asset)) rij.reden = `Let op: ${n} hoort bij je spaarpot. Verkoop je, dan stelt de maandcontrole hem later weer bij.`;
+  }
+  const o = await maakOpdracht(db, rij, nu);
+  const wat = o.kant === 'koop' ? `koop ${eur(o.bedrag)} ${n}` : o.alles ? `verkoop al je ${n}` : `verkoop ${eur(o.bedrag)} ${n}`;
+  return { opdracht: o, kop: `Klaar: ${wat}`, kort: `Je voorstel staat bij Wacht op jou${o.stop ? ` (met een verkoopgrens van ${eur(o.stop)}, die schuift mee omhoog)` : ''}. Tik op Uitvoeren om het echt te doen.${o.reden ? ` ${o.reden}` : ''}` };
 }
 
 // ---------- Maatstaf, noodrem, grafiek en weekoverzicht ----------

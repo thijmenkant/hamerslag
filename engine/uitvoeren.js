@@ -49,7 +49,7 @@ function standUitSaldo(s, koersen, noodrem) {
   return { basis: totaal, munt, actief: Object.entries(munt).filter(([k]) => !isKern(k)).reduce((a, [, v]) => a + v, 0), vrijEur, noodrem };
 }
 
-async function gekochtDezeWeek(db, nu) {
+export async function gekochtDezeWeek(db, nu) {
   const rows = await db.opdrachtenSinds(new Date(nu - 7 * 864e5).toISOString()).catch(() => []);
   return rows.filter(o => o.kant === 'koop' && o.soort !== 'kern' && ['uitgevoerd', 'bezig', 'onzeker'].includes(o.status)).reduce((a, o) => a + (Number(o.resultaat?.eur) || Number(o.bedrag) || 0), 0);
 }

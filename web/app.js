@@ -340,6 +340,56 @@ function echtDelen(s) {
   ];
 }
 const verdelingHtml = (s, kort = false) => { const tot = s.waarde || 1; return echtDelen(s).map(d => { const a = d.val / tot; const af = d.kern ? Math.abs(a - d.doel) >= 0.05 : d.naam === 'Euro' ? a < d.doel : a > d.doel; return `<div class="ev-rij"><div class="ev-kop"><b>${d.naam}${kort ? '' : ` <em>${d.sub}</em>`}</b><span>${kort ? '' : `${eur(d.val, 0)} · `}<b class="${af ? 'dn' : ''}">${Math.round(a * 100)}%</b> <em>${d.tekst}</em></span></div><div class="ev-bar"><i style="width:${Math.min(100, a * 100)}%;background:${d.kleur}"></i><u style="left:${d.doel * 100}%"></u></div></div>`; }).join(''); };
+// Zelf een voorstel doen (Mijn geld): de app stuurt 'Eigen voorstel: koop €100 BTC'; Hamerslag toetst het binnen ± 5 minuten
+// aan je plan en je grenzen en zet het bij 'Wacht op jou'. Pas na jouw tik op Uitvoeren gebeurt het.
+const EIGEN = /^Eigen voorstel: /;
+let eigenOpen = false;
+function eigenMunten(s) {
+  const heb = s.pos.map(p => p.sym);
+  const top = D.market.filter(m => m.kind === 'crypto').sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999)).slice(0, 25).map(m => m.symbol);
+  return [...new Set(['BTC', ...heb, ...top])].filter(x => !['USDT', 'USDC', 'EUR'].includes(x));
+}
+function eigenKaart(s) {
+  const naam = x => D.market.find(m => m.symbol === x)?.name || x;
+  const recent = (A.adviezen || []).filter(a => EIGEN.test(a.vraag) && Date.now() - new Date(a.t) < 24 * 3600e3).slice(0, 3);
+  const regels = recent.map(a => {
+    const tekst = esc(a.vraag.replace(EIGEN, ''));
+    if (a.status === 'wacht' || a.status === 'bezig') return `<div class="vr-open"><span class="dot"></span><b>${tekst}</b><span class="mut">wordt gecontroleerd, binnen ± 5 minuten bij Wacht op jou</span></div>`;
+    if (a.status === 'klaar' && a.antwoord?.kop?.startsWith('Gaat niet door')) return `<div class="vr-open"><span class="dot red"></span><b>${tekst}</b><span class="mut">gaat niet door: ${esc(a.antwoord.kort)}</span></div>`;
+    if (a.status !== 'klaar') return `<div class="vr-open"><span class="dot red"></span><b>${tekst}</b><span class="mut">mislukt: ${esc(a.reden || 'onbekend')}</span></div>`;
+    return '';
+  }).join('');
+  return `<details class="card oma" id="eigenKaart" ${eigenOpen ? 'open' : ''}><summary class="card-h"><h2>Zelf een voorstel doen</h2><span class="mut" style="font-size:13px">bijv. koop Bitcoin ›</span></summary>
+    <form class="card-b adv-form oma-form" id="eigenForm" novalidate>
+      <fieldset><legend>Wat wil je doen?</legend>
+        <label class="adv-keus"><input type="radio" name="kant" value="koop" checked><b>Kopen</b></label>
+        <label class="adv-keus"><input type="radio" name="kant" value="verkoop"><b>Verkopen</b></label></fieldset>
+      <label>Welke munt? <select name="munt" class="eigen-munt">${eigenMunten(s).map(x => `<option value="${esc(x)}">${esc(naam(x))} (${esc(x)})</option>`).join('')}</select></label>
+      <label>Hoeveel euro? <input name="bedrag" type="number" inputmode="decimal" min="50" step="any" placeholder="bijv. 100"></label>
+      <label class="adv-check" id="eigenAllesRij" hidden><input type="checkbox" name="alles"> <span><b>Alles verkopen</b> van deze munt</span></label>
+      <button class="btn" type="submit">Voorstel versturen</button><span class="adv-klein" id="eigenMeld" role="status"></span>
+      <p class="mut adv-klein" style="margin:0">Hamerslag controleert je voorstel binnen ± 5 minuten aan je plan en je grenzen (max per order, max 25% per munt, kansen max 30%, noodrem). Daarna staat het bij <b>Wacht op jou</b>. Pas als jij op <b>Uitvoeren</b> tikt, gebeurt het. Een munt buiten je spaarpot krijgt een verkoopgrens.</p>
+      ${regels}
+    </form></details>`;
+}
+function koppelEigen(daarna) {
+  const k = $('#eigenKaart'), f = $('#eigenForm'); if (!f) return;
+  k.ontoggle = () => { eigenOpen = k.open; };
+  const kant = () => f.kant.value;
+  f.querySelectorAll('input[name=kant]').forEach(r => r.onchange = () => { $('#eigenAllesRij').hidden = kant() !== 'verkoop'; });
+  f.alles.onchange = () => { f.bedrag.disabled = f.alles.checked; };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const m = $('#eigenMeld'), munt = f.munt.value, alles = kant() === 'verkoop' && f.alles.checked;
+    const bedrag = Math.round(Number(String(f.bedrag.value).replace(',', '.')));
+    if (!alles && !(bedrag >= 50)) { m.textContent = 'Vul een bedrag in van minstens €50.'; m.className = 'adv-klein dn'; return; }
+    const vraag = `Eigen voorstel: ${kant()} ${alles ? 'alles' : '€' + bedrag} ${munt}`;
+    m.textContent = 'Versturen…'; m.className = 'adv-klein';
+    f.querySelector('button').disabled = true;
+    try { await stelAdviesVraag(vraag); A = await laadAdvies(); eigenOpen = true; daarna(); }
+    catch (err) { f.querySelector('button').disabled = false; m.textContent = 'Versturen lukte niet: ' + (err.message || ''); m.className = 'adv-klein dn'; }
+  };
+}
 function renderEchtPortefeuille() {
   if (!echtAan()) { $('#v-echt').innerHTML = `<h2 class="pagetitle">Echt geld</h2><div class="card"><div class="card-b"><p>Nog geen Bitvavo gekoppeld. Ga naar <a href="#advies">Mijn advies</a> en vul je profiel in; de sleutel zet je zelf in GitHub (BITVAVO_KEY en BITVAVO_SECRET).</p></div></div>`; return; }
   const s = echtStand(), [heel, cent] = nf(s.waarde).split(',');
@@ -349,6 +399,7 @@ function renderEchtPortefeuille() {
   <h2 class="pagetitle">Mijn geld <span class="mut" style="font-size:14px;font-weight:600">· Bitvavo</span></h2>
   ${noodremBalk(s)}
   ${wachtKaart()}
+  ${eigenKaart(s)}
   <div class="grid">
     <div class="col">
       <div class="card hero">
@@ -381,6 +432,7 @@ function renderEchtPortefeuille() {
   </div>
   ${bitvavoKostenKaart()}`;
   koppelOpdrachten(() => renderEchtPortefeuille());
+  koppelEigen(() => renderEchtPortefeuille());
   requestAnimationFrame(tekenPf);
 }
 

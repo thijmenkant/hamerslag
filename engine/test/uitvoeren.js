@@ -219,5 +219,31 @@ const akkoord = (db, id, t) => Object.assign(db.data.opdrachten.find(o => o.id =
   assert.equal(db2.data.opdrachten[0].resultaat.stopOrder.status, 'geannuleerd');
 }
 
+// ---------- jouw eigen voorstel (knop bij Mijn geld): zonder AI getoetst, daarna pas na jouw tik ----------
+{
+  koers = { ETH: { prijs: 3000 }, BTC: { prijs: 80000 } };
+  saldoNu = [{ sym: 'EUR', aantal: 1000, vrij: 1000 }, { sym: 'ETH', aantal: 0.1, vrij: 0.1 }];   // €1.300
+  const db = opzet(); geplaatst.length = 0; meldingen.length = 0;
+  const geenAi = { verbruik: { usd: 0 }, async vraagJson() { throw new Error('geen AI nodig'); } };
+  for (const vraag of ['Eigen voorstel: koop €300 BTC', 'Eigen voorstel: koop €300 ETH', 'Eigen voorstel: koop €100 SOL', 'Eigen voorstel: verkoop alles ETH'])
+    db.data.adviezen.push({ id: db.data.adviezen.length + 1, t: nu.toISOString(), vraag, soort: 'vraag', status: 'wacht' });
+  await check(db, geenAi, nu);
+  const [btc, eth] = db.data.opdrachten;
+  assert.equal(db.data.opdrachten.length, 2, 'BTC kopen en ETH verkopen; de andere twee gaan niet door');
+  assert.deepEqual([btc.asset, btc.kant, btc.bedrag, btc.status, btc.bron, btc.stop], ['BTC', 'koop', 300, 'voorstel', 'Jouw voorstel', null], 'spaarpot-munt: geen verkoopgrens');
+  assert.deepEqual([eth.asset, eth.kant, eth.alles, eth.status], ['ETH', 'verkoop', true, 'voorstel']);
+  const a = db.data.adviezen;
+  assert.ok(a.every(x => x.status === 'klaar'));
+  assert.match(a[0].antwoord.kop, /Klaar: koop €300 Bitcoin/);
+  assert.match(a[1].antwoord.kop, /Gaat niet door/); assert.match(a[1].antwoord.kort, /25% in ETH/);
+  assert.match(a[2].antwoord.kort, /niet op Bitvavo/);
+  assert.ok(meldingen.some(m => m.titel === 'Je voorstel: koop €300 Bitcoin'));
+  assert.equal(geplaatst.length, 0, 'zonder jouw tik geen order');
+  // jij tikt op Uitvoeren → bij de volgende check de order
+  akkoord(db, btc.id, na(2));
+  await check(db, geenAi, na(5));
+  assert.deepEqual(geplaatst.map(o => [o.markt, o.eur]), [['BTC-EUR', 300]]);
+}
+
 assert.ok(crypto.randomUUID);
 console.log('✓ Uitvoeren: voorstel → akkoord → order, grenzen, koerscheck, verlopen, noodstop, fouten');

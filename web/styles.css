@@ -879,3 +879,7 @@ nav.tabs a{min-height:56px;font-size:12px}
 .oma-form legend{font-size:16px;font-weight:700;margin-bottom:6px}
 .oma-form #profielMelding{font-size:16px}
 .btn.uit{background:#fff;color:var(--red);border:1px solid #FECDD3}
+/* Zelf een voorstel doen */
+#eigenKaart summary{cursor:pointer;list-style:none}#eigenKaart summary::-webkit-details-marker{display:none}
+.oma-form select.eigen-munt{display:block;width:100%;margin-top:6px;min-height:52px;font-size:18px;padding:10px 14px;border-radius:12px;border:1px solid var(--line2);background:#fff}
+.oma-form fieldset{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
